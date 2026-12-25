@@ -15,5 +15,5 @@
 - [tasks.json](file:///Users/adm/Task_manager/tasks.json): Local JSON array storing each task as `{"title": "...", "completed": bool}`.
 
 ### How to Run
-- **Web UI**: `python3 /Users/adm/Task_manager/web_app.py` (opens `http://127.0.0.1:8000` in your browser)
-- **CLI**: `python3 /Users/adm/Task_manager/main.py`
+- **Web UI**: `python3 /Users/Task_manager/web_app.py` (opens `http://127.0.0.1:8000` in your browser)
+- **CLI**: `python3 /Users/Task_manager/main.py`
