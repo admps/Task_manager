@@ -5,7 +5,7 @@ from task_manager import (
     complete_task,
     delete_task,
     edit_task,
-    search_tasks
+    search_tasks,
 )
 
 
@@ -28,33 +28,29 @@ def main():
     while True:
         show_menu()
 
-        choice = input("Choose an option: ")
-
-        if choice == "1":
-            add_task()
-
-        elif choice == "2":
-            show_tasks()
-
-        elif choice == "3":
-            show_task_count()
-
-        elif choice == "4":
-            complete_task()
-
-        elif choice == "5":
-            delete_task()
-
-        elif choice == "6":
-            edit_task()
-
-        elif choice == "7":
-            search_tasks()
-
-        elif choice == "8":
+        try:
+            choice = input("Choose an option: ").strip()
+        except (EOFError, KeyboardInterrupt):
             print("\nGoodbye!")
             break
 
+        if choice == "1":
+            add_task()
+        elif choice == "2":
+            show_tasks()
+        elif choice == "3":
+            show_task_count()
+        elif choice == "4":
+            complete_task()
+        elif choice == "5":
+            delete_task()
+        elif choice == "6":
+            edit_task()
+        elif choice == "7":
+            search_tasks()
+        elif choice == "8":
+            print("\nGoodbye!")
+            break
         else:
             print("\nInvalid option. Please choose 1-8.")
 

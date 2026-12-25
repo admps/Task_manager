@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task Manager</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div>
+        <h1>Task Manager</h1>
+        <p id="task-stats" class="stats">0 tasks</p>
+      </div>
+      <button id="clear-completed-btn" class="btn btn-ghost" type="button" hidden>
+        Clear completed
+      </button>
+    </header>
+
+    <form id="add-form" class="add-form" autocomplete="off">
+      <input
+        id="new-task-input"
+        class="input"
+        type="text"
+        placeholder="Add a new task..."
+        aria-label="New task title"
+        required
+      />
+      <button class="btn btn-primary" type="submit">Add Task</button>
+    </form>
+
+    <section class="toolbar" aria-label="Filter and search tasks">
+      <input
+        id="search-input"
+        class="input search-input"
+        type="search"
+        placeholder="Search tasks..."
+        aria-label="Search tasks"
+      />
+      <div class="filters" role="group" aria-label="Task filter">
+        <button class="filter-btn active" data-filter="all" type="button">All</button>
+        <button class="filter-btn" data-filter="active" type="button">Active</button>
+        <button class="filter-btn" data-filter="completed" type="button">Completed</button>
+      </div>
+    </section>
+
+    <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+    <ul id="task-list" class="task-list" aria-live="polite"></ul>
+
+    <p id="empty-state" class="empty-state" hidden>No tasks yet.</p>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

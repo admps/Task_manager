@@ -1,1 +1,6 @@
-[]
+[
+    {
+        "title": "todo",
+        "completed": false
+    }
+]
