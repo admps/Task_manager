@@ -7,7 +7,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from task_manager import load_tasks, save_tasks
+from task_manager import (
+    load_tasks,
+    normalize_due_date,
+    normalize_priority,
+    normalize_subtasks,
+    save_tasks,
+)
 
 STATIC_DIR = Path(__file__).with_name("static")
 TASKS_LOCK = threading.Lock()
@@ -117,9 +123,28 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Task cannot be empty."})
             return
 
+        try:
+            priority = normalize_priority(data.get("priority"), default="medium")
+            due_date = normalize_due_date(data.get("due_date"))
+            subtasks = normalize_subtasks(data.get("subtasks"))
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        category = str(data.get("category") or "").strip()
+        notes = str(data.get("notes") or "").strip()
+
         with TASKS_LOCK:
             tasks = load_tasks()
-            task = {"title": title, "completed": False}
+            task = {
+                "title": title,
+                "completed": False,
+                "priority": priority,
+                "due_date": due_date,
+                "category": category,
+                "notes": notes,
+                "subtasks": subtasks,
+            }
             tasks.append(task)
             save_tasks(tasks)
 
@@ -152,6 +177,23 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
 
             if "completed" in data:
                 tasks[index]["completed"] = bool(data["completed"])
+
+            try:
+                if "priority" in data:
+                    tasks[index]["priority"] = normalize_priority(data["priority"])
+                if "due_date" in data:
+                    tasks[index]["due_date"] = normalize_due_date(data["due_date"])
+                if "subtasks" in data:
+                    tasks[index]["subtasks"] = normalize_subtasks(data["subtasks"])
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            if "category" in data:
+                tasks[index]["category"] = str(data["category"] or "").strip()
+
+            if "notes" in data:
+                tasks[index]["notes"] = str(data["notes"] or "").strip()
 
             save_tasks(tasks)
             updated = tasks[index]

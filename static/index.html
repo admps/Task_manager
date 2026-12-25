@@ -18,24 +18,58 @@
       </button>
     </header>
 
-    <form id="add-form" class="add-form" autocomplete="off">
-      <input
-        id="new-task-input"
-        class="input"
-        type="text"
-        placeholder="Add a new task..."
-        aria-label="New task title"
-        required
-      />
-      <button class="btn btn-primary" type="submit">Add Task</button>
+    <form id="add-form" class="add-form-wrapper" autocomplete="off">
+      <div class="add-form">
+        <input
+          id="new-task-input"
+          class="input"
+          type="text"
+          placeholder="Add a new task..."
+          aria-label="New task title"
+          required
+        />
+        <button class="btn btn-primary" type="submit">Add Task</button>
+      </div>
+      <div class="add-meta">
+        <select id="new-priority-select" class="input select-input" aria-label="Task priority">
+          <option value="low">Low priority</option>
+          <option value="medium" selected>Medium priority</option>
+          <option value="high">High priority</option>
+        </select>
+        <input
+          id="new-due-date-input"
+          class="input date-input"
+          type="date"
+          aria-label="Due date"
+        />
+        <input
+          id="new-category-input"
+          class="input category-input"
+          type="text"
+          list="category-suggestions"
+          placeholder="Category (optional)"
+          aria-label="Category"
+        />
+        <datalist id="category-suggestions"></datalist>
+      </div>
+      <details class="add-notes-toggle">
+        <summary>Add notes</summary>
+        <textarea
+          id="new-notes-input"
+          class="input notes-textarea"
+          rows="2"
+          placeholder="Optional notes..."
+          aria-label="Task notes"
+        ></textarea>
+      </details>
     </form>
 
-    <section class="toolbar" aria-label="Filter and search tasks">
+    <section class="toolbar" aria-label="Filter, sort, and search tasks">
       <input
         id="search-input"
         class="input search-input"
         type="search"
-        placeholder="Search tasks..."
+        placeholder="Search title, category, or notes..."
         aria-label="Search tasks"
       />
       <div class="filters" role="group" aria-label="Task filter">
@@ -43,6 +77,14 @@
         <button class="filter-btn" data-filter="active" type="button">Active</button>
         <button class="filter-btn" data-filter="completed" type="button">Completed</button>
       </div>
+      <select id="category-filter" class="input select-input toolbar-select" aria-label="Filter by category">
+        <option value="all">All categories</option>
+      </select>
+      <select id="sort-select" class="input select-input toolbar-select" aria-label="Sort tasks">
+        <option value="default">Sort: Default</option>
+        <option value="priority">Sort: Priority</option>
+        <option value="due_date">Sort: Due date</option>
+      </select>
     </section>
 
     <div id="error-banner" class="error-banner" role="alert" hidden></div>

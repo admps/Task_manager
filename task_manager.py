@@ -1,14 +1,90 @@
+from datetime import date
 import json
 from pathlib import Path
 
 FILE_PATH = Path(__file__).with_name("tasks.json")
+VALID_PRIORITIES = ("low", "medium", "high")
+PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
+def normalize_priority(value, default="medium"):
+    if value is None or value == "":
+        return default
+    normalized = str(value).strip().lower()
+    if normalized not in VALID_PRIORITIES:
+        raise ValueError("Priority must be 'low', 'medium', or 'high'.")
+    return normalized
+
+
+def normalize_due_date(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError("Due date must be in YYYY-MM-DD format.") from exc
+    return text
+
+
+def normalize_subtasks(value):
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError("Subtasks must be a list.")
+    normalized = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError("Each subtask must be an object.")
+        title = str(item.get("title", "")).strip()
+        if not title:
+            raise ValueError("Subtask title cannot be empty.")
+        normalized.append({
+            "title": title,
+            "completed": bool(item.get("completed", False)),
+        })
+    return normalized
+
+
+def normalize_task(raw):
+    if not isinstance(raw, dict):
+        return None
+    title = str(raw.get("title", "")).strip()
+    if not title:
+        return None
+    try:
+        priority = normalize_priority(raw.get("priority"), default="medium")
+    except ValueError:
+        priority = "medium"
+    try:
+        due_date = normalize_due_date(raw.get("due_date"))
+    except ValueError:
+        due_date = None
+    try:
+        subtasks = normalize_subtasks(raw.get("subtasks"))
+    except ValueError:
+        subtasks = []
+
+    return {
+        "title": title,
+        "completed": bool(raw.get("completed", False)),
+        "priority": priority,
+        "due_date": due_date,
+        "category": str(raw.get("category") or "").strip(),
+        "notes": str(raw.get("notes") or "").strip(),
+        "subtasks": subtasks,
+    }
 
 
 def load_tasks():
     try:
         with open(FILE_PATH, "r", encoding="utf-8") as file:
             data = json.load(file)
-            return data if isinstance(data, list) else []
+            if not isinstance(data, list):
+                return []
+            return [t for t in (normalize_task(item) for item in data) if t is not None]
     except FileNotFoundError:
         return []
     except json.JSONDecodeError:
@@ -21,9 +97,34 @@ def save_tasks(tasks):
         json.dump(tasks, file, indent=4, ensure_ascii=False)
 
 
+def is_overdue(task, today=None):
+    due = task.get("due_date")
+    if not due or task.get("completed"):
+        return False
+    today_iso = (today or date.today()).isoformat()
+    return due < today_iso
+
+
 def format_task(index, task):
     status = "✓" if task.get("completed") else " "
-    return f"{index}. [{status}] {task.get('title', '')}"
+    priority = task.get("priority", "medium").upper()
+    parts = [f"{index}. [{status}] [{priority}] {task.get('title', '')}"]
+
+    category = task.get("category")
+    if category:
+        parts.append(f"#{category}")
+
+    due = task.get("due_date")
+    if due:
+        overdue_tag = " OVERDUE" if is_overdue(task) else ""
+        parts.append(f"(due {due}{overdue_tag})")
+
+    subtasks = task.get("subtasks") or []
+    if subtasks:
+        done_count = sum(1 for st in subtasks if st.get("completed"))
+        parts.append(f"[{done_count}/{len(subtasks)} subtasks]")
+
+    return " ".join(parts)
 
 
 def select_task_index(tasks, prompt):
@@ -42,18 +143,62 @@ def select_task_index(tasks, prompt):
     return number - 1
 
 
+def _prompt_priority(default="medium"):
+    while True:
+        raw = input(f"Priority (low/medium/high) [{default}]: ").strip()
+        if not raw:
+            return default
+        try:
+            return normalize_priority(raw, default=default)
+        except ValueError as exc:
+            print(exc)
+
+
+def _prompt_due_date(current=None):
+    hint = f" [{current}, or 'clear']" if current else " (YYYY-MM-DD, optional)"
+    while True:
+        raw = input(f"Due date{hint}: ").strip()
+        if not raw:
+            return current
+        if raw.lower() == "clear":
+            return None
+        try:
+            return normalize_due_date(raw)
+        except ValueError as exc:
+            print(exc)
+
+
+def _prompt_optional_text(label, current=""):
+    hint = f" [{current}, or 'clear']" if current else " (optional)"
+    raw = input(f"{label}{hint}: ").strip()
+    if not raw:
+        return current
+    if raw.lower() == "clear":
+        return ""
+    return raw
+
+
 def add_task():
     tasks = load_tasks()
 
     title = input("Enter task: ").strip()
-
     if not title:
         print("Task cannot be empty.")
         return
 
+    priority = _prompt_priority("medium")
+    due_date = _prompt_due_date(None)
+    category = _prompt_optional_text("Category", "")
+    notes = _prompt_optional_text("Notes", "")
+
     tasks.append({
         "title": title,
         "completed": False,
+        "priority": priority,
+        "due_date": due_date,
+        "category": category,
+        "notes": notes,
+        "subtasks": [],
     })
 
     save_tasks(tasks)
@@ -71,13 +216,20 @@ def show_tasks(tasks=None):
     print("\n--- YOUR TASKS ---")
     for i, task in enumerate(tasks, start=1):
         print(format_task(i, task))
+        if task.get("notes"):
+            print(f"    Notes: {task['notes']}")
+        for st in task.get("subtasks") or []:
+            mark = "✓" if st.get("completed") else " "
+            print(f"    - [{mark}] {st.get('title', '')}")
 
 
 def show_task_count():
     tasks = load_tasks()
     count = len(tasks)
+    completed = sum(1 for t in tasks if t.get("completed"))
+    overdue = sum(1 for t in tasks if is_overdue(t))
     label = "task" if count == 1 else "tasks"
-    print(f"\nYou have {count} {label}.")
+    print(f"\nYou have {count} {label} ({completed} completed, {overdue} overdue).")
 
 
 def complete_task():
@@ -120,6 +272,39 @@ def delete_task():
     print(f"Deleted: {deleted_task['title']}")
 
 
+def _manage_subtasks(task):
+    subtasks = list(task.get("subtasks") or [])
+    while True:
+        print("\nSubtasks:")
+        if not subtasks:
+            print("  (none)")
+        else:
+            for idx, st in enumerate(subtasks, start=1):
+                mark = "✓" if st.get("completed") else " "
+                print(f"  {idx}. [{mark}] {st.get('title', '')}")
+
+        action = input("Subtasks: [a]dd, [t]oggle, [d]elete, or Enter to finish: ").strip().lower()
+        if not action:
+            break
+        if action == "a":
+            st_title = input("  Subtask title: ").strip()
+            if st_title:
+                subtasks.append({"title": st_title, "completed": False})
+            else:
+                print("  Subtask title cannot be empty.")
+        elif action == "t":
+            idx = select_task_index(subtasks, "  Subtask number to toggle: ")
+            if idx is not None:
+                subtasks[idx]["completed"] = not subtasks[idx]["completed"]
+        elif action == "d":
+            idx = select_task_index(subtasks, "  Subtask number to delete: ")
+            if idx is not None:
+                subtasks.pop(idx)
+        else:
+            print("  Invalid choice.")
+    return subtasks
+
+
 def edit_task():
     tasks = load_tasks()
 
@@ -133,12 +318,20 @@ def edit_task():
     if index is None:
         return
 
-    new_title = input("Enter new task name: ").strip()
-    if not new_title:
-        print("Task cannot be empty.")
-        return
+    task = tasks[index]
+    new_title = input(f"Title [{task['title']}]: ").strip()
+    if new_title:
+        task["title"] = new_title
 
-    tasks[index]["title"] = new_title
+    task["priority"] = _prompt_priority(task.get("priority", "medium"))
+    task["due_date"] = _prompt_due_date(task.get("due_date"))
+    task["category"] = _prompt_optional_text("Category", task.get("category", ""))
+    task["notes"] = _prompt_optional_text("Notes", task.get("notes", ""))
+
+    edit_subs = input("Edit subtasks? (y/N): ").strip().lower()
+    if edit_subs == "y":
+        task["subtasks"] = _manage_subtasks(task)
+
     save_tasks(tasks)
     print("Task updated!")
 
@@ -159,7 +352,12 @@ def search_tasks():
     print("\n--- SEARCH RESULTS ---")
 
     for i, task in enumerate(tasks, start=1):
-        if search in task.get("title", "").lower():
+        haystack = " ".join([
+            task.get("title", ""),
+            task.get("category", ""),
+            task.get("notes", ""),
+        ]).lower()
+        if search in haystack:
             print(format_task(i, task))
             found = True
 
