@@ -1,45 +1,80 @@
-const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
-
 const state = {
   tasks: [],
-  filter: "all",
-  categoryFilter: "all",
-  sortBy: "default",
+  view: "inbox",
   search: "",
+  sort: "default",
   editingIndex: null,
-  expandedIndices: new Set(),
 };
 
-const addForm = document.getElementById("add-form");
-const newTaskInput = document.getElementById("new-task-input");
-const newPrioritySelect = document.getElementById("new-priority-select");
-const newDueDateInput = document.getElementById("new-due-date-input");
-const newCategoryInput = document.getElementById("new-category-input");
-const newNotesInput = document.getElementById("new-notes-input");
-const categorySuggestions = document.getElementById("category-suggestions");
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+const PRIORITY_LABEL = { high: "P1", medium: "P2", low: "P3" };
+
+const sidebar = document.getElementById("sidebar");
+const sidebarBackdrop = document.getElementById("sidebar-backdrop");
+const sidebarOpenBtn = document.getElementById("sidebar-open-btn");
+const sidebarCloseBtn = document.getElementById("sidebar-close-btn");
+
+const quickAddBtn = document.getElementById("quick-add-btn");
 const searchInput = document.getElementById("search-input");
-const filterButtons = document.querySelectorAll(".filter-btn");
-const categoryFilterSelect = document.getElementById("category-filter");
+const projectsList = document.getElementById("projects-list");
+const projectSuggestions = document.getElementById("project-suggestions");
+
+const viewTitle = document.getElementById("view-title");
+const viewSubtitle = document.getElementById("view-subtitle");
 const sortSelect = document.getElementById("sort-select");
+const clearCompletedBtn = document.getElementById("clear-completed-btn");
+const errorBanner = document.getElementById("error-banner");
 const taskList = document.getElementById("task-list");
 const emptyState = document.getElementById("empty-state");
-const taskStats = document.getElementById("task-stats");
-const errorBanner = document.getElementById("error-banner");
-const clearCompletedBtn = document.getElementById("clear-completed-btn");
+const emptyTitle = document.getElementById("empty-title");
+const emptyDesc = document.getElementById("empty-desc");
 
-function getTodayIso() {
+const inlineComposerArea = document.getElementById("inline-composer-area");
+const inlineAddTrigger = document.getElementById("inline-add-trigger");
+const inlineComposer = document.getElementById("inline-composer");
+const inlineTitle = document.getElementById("inline-title");
+const inlineNotes = document.getElementById("inline-notes");
+const inlineDue = document.getElementById("inline-due");
+const inlinePriority = document.getElementById("inline-priority");
+const inlineCategory = document.getElementById("inline-category");
+const inlineCancelBtn = document.getElementById("inline-cancel-btn");
+
+const quickModal = document.getElementById("quick-modal");
+const modalComposer = document.getElementById("modal-composer");
+const modalTitle = document.getElementById("modal-title");
+const modalNotes = document.getElementById("modal-notes");
+const modalDue = document.getElementById("modal-due");
+const modalPriority = document.getElementById("modal-priority");
+const modalCategory = document.getElementById("modal-category");
+const modalCancelBtn = document.getElementById("modal-cancel-btn");
+
+function todayIso() {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-function getDueStatus(task, todayIso) {
-  if (!task.due_date || task.completed) return "normal";
-  if (task.due_date < todayIso) return "overdue";
-  if (task.due_date === todayIso) return "today";
-  return "normal";
+function tomorrowIso() {
+  const now = new Date();
+  now.setDate(now.getDate() + 1);
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDueDate(iso) {
+  if (!iso) return null;
+  const today = todayIso();
+  const tomorrow = tomorrowIso();
+  if (iso < today) return { label: `Overdue · ${iso}`, cls: "overdue" };
+  if (iso === today) return { label: "Today", cls: "today" };
+  if (iso === tomorrow) return { label: "Tomorrow", cls: "upcoming" };
+  const parsed = new Date(`${iso}T00:00:00`);
+  const formatted = parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return { label: formatted, cls: "upcoming" };
 }
 
 function showError(message) {
@@ -64,380 +99,371 @@ async function apiRequest(url, options = {}) {
   return data;
 }
 
-function updateStats() {
-  const todayIso = getTodayIso();
-  const total = state.tasks.length;
-  const completed = state.tasks.filter((t) => t.completed).length;
-  const remaining = total - completed;
-  const overdue = state.tasks.filter((t) => getDueStatus(t, todayIso) === "overdue").length;
-  const label = total === 1 ? "task" : "tasks";
-  const overduePart = overdue > 0 ? ` · ${overdue} overdue` : "";
-  taskStats.textContent = `${total} ${label} · ${remaining} active · ${completed} completed${overduePart}`;
-  clearCompletedBtn.hidden = completed === 0;
+function getProjects() {
+  const counts = new Map();
+  for (const task of state.tasks) {
+    const cat = (task.category || "").trim();
+    if (!cat) continue;
+    if (!counts.has(cat)) counts.set(cat, 0);
+    if (!task.completed) counts.set(cat, counts.get(cat) + 1);
+  }
+  return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-function updateCategoryOptions() {
-  const categories = Array.from(
-    new Set(
-      state.tasks
-        .map((t) => (t.category || "").trim())
-        .filter(Boolean)
-    )
-  ).sort((a, b) => a.localeCompare(b));
+function updateSidebarCounts() {
+  const today = todayIso();
+  let inbox = 0;
+  let todayCount = 0;
+  let upcoming = 0;
+  let completed = 0;
 
-  const previous = state.categoryFilter;
-  categoryFilterSelect.innerHTML = "";
-  const allOpt = document.createElement("option");
-  allOpt.value = "all";
-  allOpt.textContent = "All categories";
-  categoryFilterSelect.appendChild(allOpt);
-
-  categorySuggestions.innerHTML = "";
-  for (const cat of categories) {
-    const opt = document.createElement("option");
-    opt.value = cat;
-    opt.textContent = cat;
-    categoryFilterSelect.appendChild(opt);
-
-    const datalistOpt = document.createElement("option");
-    datalistOpt.value = cat;
-    categorySuggestions.appendChild(datalistOpt);
+  for (const task of state.tasks) {
+    if (task.completed) {
+      completed += 1;
+      continue;
+    }
+    inbox += 1;
+    if (task.due_date) {
+      upcoming += 1;
+      if (task.due_date <= today) {
+        todayCount += 1;
+      }
+    }
   }
 
-  if (previous !== "all" && categories.includes(previous)) {
-    categoryFilterSelect.value = previous;
-  } else {
-    state.categoryFilter = "all";
-    categoryFilterSelect.value = "all";
+  document.getElementById("count-inbox").textContent = inbox;
+  document.getElementById("count-today").textContent = todayCount;
+  document.getElementById("count-upcoming").textContent = upcoming;
+  document.getElementById("count-completed").textContent = completed;
+
+  const projects = getProjects();
+  projectsList.innerHTML = "";
+  projectSuggestions.innerHTML = "";
+
+  for (const [name, count] of projects) {
+    const option = document.createElement("option");
+    option.value = name;
+    projectSuggestions.appendChild(option);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `nav-item${state.view === `project:${name}` ? " active" : ""}`;
+    btn.dataset.view = `project:${name}`;
+
+    const hash = document.createElement("span");
+    hash.className = "project-hash";
+    hash.textContent = "#";
+
+    const label = document.createElement("span");
+    label.className = "nav-label";
+    label.textContent = name;
+
+    const badge = document.createElement("span");
+    badge.className = "nav-count";
+    badge.textContent = count;
+
+    btn.append(hash, label, badge);
+    btn.addEventListener("click", () => setView(`project:${name}`));
+    projectsList.appendChild(btn);
   }
+
+  document.querySelectorAll(".nav-list .nav-item[data-view]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === state.view);
+  });
 }
 
 function getVisibleTasks() {
+  const today = todayIso();
   const query = state.search.trim().toLowerCase();
-  const filtered = state.tasks
-    .map((task, index) => ({ task, index }))
-    .filter(({ task }) => {
-      if (state.filter === "active" && task.completed) return false;
-      if (state.filter === "completed" && !task.completed) return false;
-      if (state.categoryFilter !== "all" && (task.category || "") !== state.categoryFilter) {
-        return false;
-      }
-      if (query) {
-        const haystack = [task.title, task.category || "", task.notes || ""]
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
-      return true;
-    });
 
-  if (state.sortBy === "priority") {
-    filtered.sort((a, b) => {
-      const rankA = PRIORITY_RANK[a.task.priority || "medium"] ?? 1;
-      const rankB = PRIORITY_RANK[b.task.priority || "medium"] ?? 1;
-      return rankA - rankB || a.index - b.index;
+  let items = state.tasks.map((task, index) => ({ task, index }));
+
+  if (query) {
+    items = items.filter(({ task }) => {
+      const hay = `${task.title} ${task.notes || ""} ${task.category || ""}`.toLowerCase();
+      return hay.includes(query);
     });
-  } else if (state.sortBy === "due_date") {
-    filtered.sort((a, b) => {
-      const dueA = a.task.due_date || "9999-12-31";
-      const dueB = b.task.due_date || "9999-12-31";
-      return dueA.localeCompare(dueB) || a.index - b.index;
+  } else if (state.view === "inbox") {
+    items = items.filter(({ task }) => !task.completed);
+  } else if (state.view === "today") {
+    items = items.filter(({ task }) => !task.completed && task.due_date && task.due_date <= today);
+  } else if (state.view === "upcoming") {
+    items = items.filter(({ task }) => !task.completed && Boolean(task.due_date));
+  } else if (state.view === "completed") {
+    items = items.filter(({ task }) => task.completed);
+  } else if (state.view.startsWith("project:")) {
+    const project = state.view.slice("project:".length);
+    items = items.filter(({ task }) => !task.completed && (task.category || "").trim() === project);
+  }
+
+  if (state.sort === "priority") {
+    items.sort((a, b) => (PRIORITY_RANK[a.task.priority] ?? 1) - (PRIORITY_RANK[b.task.priority] ?? 1));
+  } else if (state.sort === "due_date") {
+    items.sort((a, b) => {
+      const da = a.task.due_date || "9999-12-31";
+      const db = b.task.due_date || "9999-12-31";
+      return da.localeCompare(db);
     });
   }
 
-  return filtered;
+  return items;
 }
 
-function createBadge(text, className) {
-  const span = document.createElement("span");
-  span.className = `badge ${className}`;
-  span.textContent = text;
-  return span;
-}
-
-function renderTaskDetails(task, index) {
-  const details = document.createElement("div");
-  details.className = "task-details";
-
-  if (task.notes) {
-    const notesEl = document.createElement("p");
-    notesEl.className = "task-notes";
-    notesEl.textContent = task.notes;
-    details.appendChild(notesEl);
+function updateHeader(visibleCount) {
+  if (state.search.trim()) {
+    viewTitle.textContent = `Search: "${state.search.trim()}"`;
+  } else if (state.view === "inbox") {
+    viewTitle.textContent = "Inbox";
+  } else if (state.view === "today") {
+    viewTitle.textContent = "Today";
+  } else if (state.view === "upcoming") {
+    viewTitle.textContent = "Upcoming";
+  } else if (state.view === "completed") {
+    viewTitle.textContent = "Completed";
+  } else if (state.view.startsWith("project:")) {
+    viewTitle.textContent = `# ${state.view.slice("project:".length)}`;
   }
 
-  const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
-  if (subtasks.length > 0) {
-    const subList = document.createElement("ul");
-    subList.className = "subtask-list";
+  const label = visibleCount === 1 ? "task" : "tasks";
+  viewSubtitle.textContent = `${visibleCount} ${label}`;
 
-    subtasks.forEach((subtask, subIndex) => {
-      const subItem = document.createElement("li");
-      subItem.className = `subtask-item${subtask.completed ? " completed" : ""}`;
-
-      const subCheckbox = document.createElement("input");
-      subCheckbox.type = "checkbox";
-      subCheckbox.checked = Boolean(subtask.completed);
-      subCheckbox.setAttribute("aria-label", `Toggle subtask "${subtask.title}"`);
-      subCheckbox.addEventListener("change", () => {
-        const updated = subtasks.map((st, idx) =>
-          idx === subIndex ? { ...st, completed: subCheckbox.checked } : st
-        );
-        updateSubtasks(index, updated);
-      });
-
-      const subTitle = document.createElement("span");
-      subTitle.className = "subtask-title";
-      subTitle.textContent = subtask.title;
-
-      const subDelete = document.createElement("button");
-      subDelete.type = "button";
-      subDelete.className = "btn btn-danger subtask-delete";
-      subDelete.textContent = "×";
-      subDelete.setAttribute("aria-label", `Delete subtask "${subtask.title}"`);
-      subDelete.addEventListener("click", () => {
-        const updated = subtasks.filter((_, idx) => idx !== subIndex);
-        updateSubtasks(index, updated);
-      });
-
-      subItem.append(subCheckbox, subTitle, subDelete);
-      subList.appendChild(subItem);
-    });
-
-    details.appendChild(subList);
-  }
-
-  const addSubForm = document.createElement("form");
-  addSubForm.className = "subtask-add-form";
-  const addSubInput = document.createElement("input");
-  addSubInput.type = "text";
-  addSubInput.className = "input";
-  addSubInput.placeholder = "Add subtask...";
-  addSubInput.setAttribute("aria-label", "New subtask title");
-
-  const addSubBtn = document.createElement("button");
-  addSubBtn.type = "submit";
-  addSubBtn.className = "btn btn-ghost";
-  addSubBtn.textContent = "Add";
-
-  addSubForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const title = addSubInput.value.trim();
-    if (!title) return;
-    const updated = [...subtasks, { title, completed: false }];
-    updateSubtasks(index, updated);
-  });
-
-  addSubForm.append(addSubInput, addSubBtn);
-  details.appendChild(addSubForm);
-
-  return details;
+  const completedTotal = state.tasks.filter((t) => t.completed).length;
+  clearCompletedBtn.hidden = completedTotal === 0 || state.view !== "completed";
+  inlineComposerArea.hidden = state.view === "completed" || Boolean(state.search.trim());
 }
 
-function renderEditPanel(task, index) {
-  const panel = document.createElement("div");
-  panel.className = "edit-panel";
+function renderEditRow(li, task, index) {
+  const form = document.createElement("form");
+  form.className = "composer-card";
+  form.style.width = "100%";
 
   const titleInput = document.createElement("input");
   titleInput.type = "text";
-  titleInput.className = "input edit-input";
+  titleInput.className = "composer-title";
   titleInput.value = task.title;
-  titleInput.setAttribute("aria-label", "Edit task title");
-
-  const metaRow = document.createElement("div");
-  metaRow.className = "edit-meta";
-
-  const prioritySelect = document.createElement("select");
-  prioritySelect.className = "input select-input edit-input";
-  prioritySelect.setAttribute("aria-label", "Edit priority");
-  for (const level of ["low", "medium", "high"]) {
-    const opt = document.createElement("option");
-    opt.value = level;
-    opt.textContent = `${level[0].toUpperCase()}${level.slice(1)} priority`;
-    if ((task.priority || "medium") === level) opt.selected = true;
-    prioritySelect.appendChild(opt);
-  }
-
-  const dueInput = document.createElement("input");
-  dueInput.type = "date";
-  dueInput.className = "input date-input edit-input";
-  dueInput.value = task.due_date || "";
-  dueInput.setAttribute("aria-label", "Edit due date");
-
-  const categoryInput = document.createElement("input");
-  categoryInput.type = "text";
-  categoryInput.className = "input edit-input";
-  categoryInput.value = task.category || "";
-  categoryInput.placeholder = "Category";
-  categoryInput.setAttribute("list", "category-suggestions");
-  categoryInput.setAttribute("aria-label", "Edit category");
-
-  metaRow.append(prioritySelect, dueInput, categoryInput);
+  titleInput.required = true;
 
   const notesInput = document.createElement("textarea");
-  notesInput.className = "input notes-textarea edit-input";
+  notesInput.className = "composer-notes";
   notesInput.rows = 2;
+  notesInput.placeholder = "Description";
   notesInput.value = task.notes || "";
-  notesInput.placeholder = "Notes...";
-  notesInput.setAttribute("aria-label", "Edit notes");
 
-  const submitEdit = () =>
-    saveEdit(index, {
-      title: titleInput.value,
-      priority: prioritySelect.value,
-      due_date: dueInput.value || null,
-      category: categoryInput.value,
-      notes: notesInput.value,
-    });
+  const metaRow = document.createElement("div");
+  metaRow.className = "composer-meta-row";
 
-  titleInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      submitEdit();
-    } else if (event.key === "Escape") {
-      state.editingIndex = null;
-      render();
-    }
-  });
+  const dueLabel = document.createElement("label");
+  dueLabel.className = "meta-pill";
+  dueLabel.innerHTML = "<span>Due</span>";
+  const dueInput = document.createElement("input");
+  dueInput.type = "date";
+  dueInput.value = task.due_date || "";
+  dueLabel.appendChild(dueInput);
 
-  const saveBtn = document.createElement("button");
-  saveBtn.type = "button";
-  saveBtn.className = "btn btn-primary";
-  saveBtn.textContent = "Save";
-  saveBtn.addEventListener("click", submitEdit);
+  const prioLabel = document.createElement("label");
+  prioLabel.className = "meta-pill";
+  prioLabel.innerHTML = "<span>Priority</span>";
+  const prioSelect = document.createElement("select");
+  for (const [val, text] of [["low", "P3 · Low"], ["medium", "P2 · Medium"], ["high", "P1 · High"]]) {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = text;
+    if ((task.priority || "medium") === val) opt.selected = true;
+    prioSelect.appendChild(opt);
+  }
+  prioLabel.appendChild(prioSelect);
+
+  const catLabel = document.createElement("label");
+  catLabel.className = "meta-pill";
+  catLabel.innerHTML = "<span>#</span>";
+  const catInput = document.createElement("input");
+  catInput.type = "text";
+  catInput.placeholder = "Project";
+  catInput.setAttribute("list", "project-suggestions");
+  catInput.value = task.category || "";
+  catLabel.appendChild(catInput);
+
+  metaRow.append(dueLabel, prioLabel, catLabel);
+
+  const footer = document.createElement("div");
+  footer.className = "composer-footer";
 
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
-  cancelBtn.className = "btn btn-ghost";
+  cancelBtn.className = "btn btn-cancel";
   cancelBtn.textContent = "Cancel";
   cancelBtn.addEventListener("click", () => {
     state.editingIndex = null;
     render();
   });
 
-  const actions = document.createElement("div");
-  actions.className = "task-actions";
-  actions.append(saveBtn, cancelBtn);
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "submit";
+  saveBtn.className = "btn btn-todoist";
+  saveBtn.textContent = "Save";
 
-  panel.append(titleInput, metaRow, notesInput);
-  return { panel, actions, titleInput };
+  footer.append(cancelBtn, saveBtn);
+  form.append(titleInput, notesInput, metaRow, footer);
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveEdit(index, {
+      title: titleInput.value,
+      notes: notesInput.value,
+      due_date: dueInput.value,
+      priority: prioSelect.value,
+      category: catInput.value,
+    });
+  });
+
+  form.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      state.editingIndex = null;
+      render();
+    }
+  });
+
+  li.appendChild(form);
+  requestAnimationFrame(() => {
+    titleInput.focus();
+    titleInput.select();
+  });
 }
 
 function render() {
-  updateStats();
-  updateCategoryOptions();
+  updateSidebarCounts();
+  const visible = getVisibleTasks();
+  updateHeader(visible.length);
+
   taskList.innerHTML = "";
 
-  const visible = getVisibleTasks();
   if (visible.length === 0) {
     emptyState.hidden = false;
-    emptyState.textContent =
-      state.tasks.length === 0
-        ? "No tasks yet. Add one above!"
-        : "No matching tasks found.";
+    if (state.search.trim()) {
+      emptyTitle.textContent = "No matching tasks";
+      emptyDesc.textContent = "Try a different search term.";
+    } else if (state.view === "today") {
+      emptyTitle.textContent = "You're all caught up for today";
+      emptyDesc.textContent = "Enjoy the rest of your day or add a new task.";
+    } else if (state.view === "completed") {
+      emptyTitle.textContent = "No completed tasks yet";
+      emptyDesc.textContent = "Tasks you check off will appear here.";
+    } else {
+      emptyTitle.textContent = "Your peace of mind is priceless";
+      emptyDesc.textContent = "Add a task below to get started.";
+    }
     return;
   }
 
   emptyState.hidden = true;
-  const todayIso = getTodayIso();
 
   for (const { task, index } of visible) {
-    const dueStatus = getDueStatus(task, todayIso);
     const li = document.createElement("li");
-    li.className = `task-item${task.completed ? " completed" : ""}${
-      dueStatus === "overdue" ? " overdue" : ""
-    }`;
-
-    const row = document.createElement("div");
-    row.className = "task-row";
-
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "task-checkbox";
-    checkbox.checked = Boolean(task.completed);
-    checkbox.setAttribute("aria-label", `Mark "${task.title}" as completed`);
-    checkbox.addEventListener("change", () => toggleTask(index, checkbox.checked));
-    row.appendChild(checkbox);
+    li.className = `task-row${task.completed ? " completed" : ""}`;
 
     if (state.editingIndex === index) {
-      const { panel, actions, titleInput } = renderEditPanel(task, index);
-      row.append(panel, actions);
-      li.appendChild(row);
+      renderEditRow(li, task, index);
       taskList.appendChild(li);
-      titleInput.focus();
-      titleInput.select();
       continue;
     }
 
-    const main = document.createElement("div");
-    main.className = "task-main";
+    const circleBtn = document.createElement("button");
+    circleBtn.type = "button";
+    circleBtn.className = `task-circle priority-${task.priority || "medium"}`;
+    circleBtn.setAttribute("aria-label", `Mark "${task.title}" as ${task.completed ? "active" : "completed"}`);
+    circleBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    `;
+    circleBtn.addEventListener("click", () => toggleTask(index, !task.completed));
 
-    const titleSpan = document.createElement("span");
-    titleSpan.className = "task-title";
-    titleSpan.textContent = task.title;
-    titleSpan.addEventListener("dblclick", () => {
+    const body = document.createElement("div");
+    body.className = "task-body";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "task-title";
+    titleEl.textContent = task.title;
+    titleEl.addEventListener("dblclick", () => {
       state.editingIndex = index;
       render();
     });
-    main.appendChild(titleSpan);
+    body.appendChild(titleEl);
 
-    const meta = document.createElement("div");
-    meta.className = "task-meta";
-
-    const priority = task.priority || "medium";
-    meta.appendChild(
-      createBadge(
-        priority[0].toUpperCase() + priority.slice(1),
-        `badge-priority-${priority}`
-      )
-    );
-
-    if (task.category) {
-      meta.appendChild(createBadge(`#${task.category}`, "badge-category"));
+    if (task.notes) {
+      const notesEl = document.createElement("p");
+      notesEl.className = "task-notes";
+      notesEl.textContent = task.notes;
+      body.appendChild(notesEl);
     }
 
-    if (task.due_date) {
-      const dueClass =
-        dueStatus === "overdue"
-          ? "badge-overdue"
-          : dueStatus === "today"
-          ? "badge-due-today"
-          : "badge-due";
-      const dueSuffix =
-        dueStatus === "overdue"
-          ? " (Overdue)"
-          : dueStatus === "today"
-          ? " (Today)"
-          : "";
-      meta.appendChild(createBadge(`Due ${task.due_date}${dueSuffix}`, dueClass));
+    if (Array.isArray(task.subtasks) && task.subtasks.length > 0) {
+      const subUl = document.createElement("ul");
+      subUl.className = "subtask-list";
+      task.subtasks.forEach((sub, subIdx) => {
+        const subLi = document.createElement("li");
+        subLi.className = `subtask-item${sub.completed ? " done" : ""}`;
+
+        const subCb = document.createElement("input");
+        subCb.type = "checkbox";
+        subCb.checked = Boolean(sub.completed);
+        subCb.addEventListener("change", () => toggleSubtask(index, subIdx, subCb.checked));
+
+        const subSpan = document.createElement("span");
+        subSpan.textContent = sub.title;
+
+        subLi.append(subCb, subSpan);
+        subUl.appendChild(subLi);
+      });
+      body.appendChild(subUl);
     }
 
-    const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
-    if (subtasks.length > 0) {
-      const done = subtasks.filter((st) => st.completed).length;
-      meta.appendChild(createBadge(`${done}/${subtasks.length} subtasks`, "badge-subtasks"));
-    }
+    const dueInfo = formatDueDate(task.due_date);
+    const hasPriorityBadge = task.priority === "high" || task.priority === "medium";
+    const hasCategory = Boolean((task.category || "").trim());
 
-    main.appendChild(meta);
+    if (dueInfo || hasPriorityBadge || hasCategory) {
+      const meta = document.createElement("div");
+      meta.className = "task-meta";
 
-    const isExpanded = state.expandedIndices.has(index);
-    const detailsBtn = document.createElement("button");
-    detailsBtn.type = "button";
-    detailsBtn.className = "btn btn-ghost";
-    detailsBtn.textContent = isExpanded ? "Hide" : "Details";
-    detailsBtn.addEventListener("click", () => {
-      if (state.expandedIndices.has(index)) {
-        state.expandedIndices.delete(index);
-      } else {
-        state.expandedIndices.add(index);
+      if (dueInfo) {
+        const dueSpan = document.createElement("span");
+        dueSpan.className = `meta-due ${dueInfo.cls}`;
+        dueSpan.textContent = dueInfo.label;
+        meta.appendChild(dueSpan);
       }
-      render();
-    });
+
+      if (hasPriorityBadge) {
+        const prioSpan = document.createElement("span");
+        prioSpan.className = `meta-priority ${task.priority}`;
+        prioSpan.textContent = PRIORITY_LABEL[task.priority];
+        meta.appendChild(prioSpan);
+      }
+
+      if (hasCategory) {
+        const projSpan = document.createElement("span");
+        projSpan.className = "meta-project";
+        projSpan.textContent = `# ${task.category}`;
+        meta.appendChild(projSpan);
+      }
+
+      body.appendChild(meta);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "task-actions";
 
     const editBtn = document.createElement("button");
     editBtn.type = "button";
-    editBtn.className = "btn btn-ghost";
-    editBtn.textContent = "Edit";
+    editBtn.className = "icon-btn";
+    editBtn.title = "Edit task";
+    editBtn.setAttribute("aria-label", "Edit task");
+    editBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M12 20h9"></path>
+        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+      </svg>
+    `;
     editBtn.addEventListener("click", () => {
       state.editingIndex = index;
       render();
@@ -445,23 +471,69 @@ function render() {
 
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
-    deleteBtn.className = "btn btn-danger";
-    deleteBtn.textContent = "Delete";
+    deleteBtn.className = "icon-btn danger";
+    deleteBtn.title = "Delete task";
+    deleteBtn.setAttribute("aria-label", "Delete task");
+    deleteBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+        <polyline points="3 6 5 6 21 6"></polyline>
+        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+        <path d="M10 11v6M14 11v6"></path>
+      </svg>
+    `;
     deleteBtn.addEventListener("click", () => deleteTask(index));
 
-    const actions = document.createElement("div");
-    actions.className = "task-actions";
-    actions.append(detailsBtn, editBtn, deleteBtn);
-
-    row.append(main, actions);
-    li.appendChild(row);
-
-    if (isExpanded) {
-      li.appendChild(renderTaskDetails(task, index));
-    }
-
+    actions.append(editBtn, deleteBtn);
+    li.append(circleBtn, body, actions);
     taskList.appendChild(li);
   }
+}
+
+function setView(view) {
+  state.view = view;
+  state.editingIndex = null;
+  state.search = "";
+  searchInput.value = "";
+  closeMobileSidebar();
+  render();
+}
+
+function openInlineComposer() {
+  inlineAddTrigger.hidden = true;
+  inlineComposer.hidden = false;
+  inlineDue.value = state.view === "today" ? todayIso() : "";
+  inlineCategory.value = state.view.startsWith("project:") ? state.view.slice("project:".length) : "";
+  inlinePriority.value = "medium";
+  inlineTitle.focus();
+}
+
+function closeInlineComposer() {
+  inlineComposer.reset();
+  inlineComposer.hidden = true;
+  inlineAddTrigger.hidden = false;
+}
+
+function openQuickModal() {
+  modalDue.value = state.view === "today" ? todayIso() : "";
+  modalCategory.value = state.view.startsWith("project:") ? state.view.slice("project:".length) : "";
+  modalPriority.value = "medium";
+  quickModal.hidden = false;
+  modalTitle.focus();
+}
+
+function closeQuickModal() {
+  modalComposer.reset();
+  quickModal.hidden = true;
+}
+
+function openMobileSidebar() {
+  sidebar.classList.add("open");
+  sidebarBackdrop.hidden = false;
+}
+
+function closeMobileSidebar() {
+  sidebar.classList.remove("open");
+  sidebarBackdrop.hidden = true;
 }
 
 async function loadTasks() {
@@ -475,22 +547,30 @@ async function loadTasks() {
   }
 }
 
-async function addTask(payload) {
+async function createTask(payload) {
+  const title = payload.title.trim();
+  if (!title) {
+    showError("Task cannot be empty.");
+    return false;
+  }
   try {
     showError("");
     const data = await apiRequest("/api/tasks", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        title,
+        notes: payload.notes.trim(),
+        due_date: payload.due_date || null,
+        priority: payload.priority || "medium",
+        category: payload.category.trim(),
+      }),
     });
     state.tasks = data.tasks;
-    newTaskInput.value = "";
-    newPrioritySelect.value = "medium";
-    newDueDateInput.value = "";
-    newCategoryInput.value = "";
-    newNotesInput.value = "";
     render();
+    return true;
   } catch (err) {
     showError(err.message);
+    return false;
   }
 }
 
@@ -505,16 +585,20 @@ async function toggleTask(index, completed) {
     render();
   } catch (err) {
     showError(err.message);
-    render();
   }
 }
 
-async function updateSubtasks(index, subtasks) {
+async function toggleSubtask(index, subIndex, completed) {
+  const task = state.tasks[index];
+  if (!task || !Array.isArray(task.subtasks)) return;
+  const updatedSubtasks = task.subtasks.map((s, i) =>
+    i === subIndex ? { ...s, completed } : s
+  );
   try {
     showError("");
     const data = await apiRequest(`/api/tasks/${index}`, {
       method: "PATCH",
-      body: JSON.stringify({ subtasks }),
+      body: JSON.stringify({ subtasks: updatedSubtasks }),
     });
     state.tasks = data.tasks;
     render();
@@ -523,9 +607,9 @@ async function updateSubtasks(index, subtasks) {
   }
 }
 
-async function saveEdit(index, fields) {
-  const trimmed = fields.title.trim();
-  if (!trimmed) {
+async function saveEdit(index, payload) {
+  const title = payload.title.trim();
+  if (!title) {
     showError("Task cannot be empty.");
     return;
   }
@@ -534,11 +618,11 @@ async function saveEdit(index, fields) {
     const data = await apiRequest(`/api/tasks/${index}`, {
       method: "PATCH",
       body: JSON.stringify({
-        title: trimmed,
-        priority: fields.priority,
-        due_date: fields.due_date,
-        category: fields.category.trim(),
-        notes: fields.notes.trim(),
+        title,
+        notes: payload.notes.trim(),
+        due_date: payload.due_date || null,
+        priority: payload.priority || "medium",
+        category: payload.category.trim(),
       }),
     });
     state.tasks = data.tasks;
@@ -552,14 +636,9 @@ async function saveEdit(index, fields) {
 async function deleteTask(index) {
   try {
     showError("");
-    const data = await apiRequest(`/api/tasks/${index}`, {
-      method: "DELETE",
-    });
+    const data = await apiRequest(`/api/tasks/${index}`, { method: "DELETE" });
     state.tasks = data.tasks;
-    state.expandedIndices.clear();
-    if (state.editingIndex === index) {
-      state.editingIndex = null;
-    }
+    if (state.editingIndex === index) state.editingIndex = null;
     render();
   } catch (err) {
     showError(err.message);
@@ -569,32 +648,18 @@ async function deleteTask(index) {
 async function clearCompleted() {
   try {
     showError("");
-    const data = await apiRequest("/api/tasks/clear-completed", {
-      method: "POST",
-    });
+    const data = await apiRequest("/api/tasks/clear-completed", { method: "POST" });
     state.tasks = data.tasks;
     state.editingIndex = null;
-    state.expandedIndices.clear();
     render();
   } catch (err) {
     showError(err.message);
   }
 }
 
-addForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const title = newTaskInput.value.trim();
-  if (!title) {
-    showError("Task cannot be empty.");
-    return;
-  }
-  addTask({
-    title,
-    priority: newPrioritySelect.value,
-    due_date: newDueDateInput.value || null,
-    category: newCategoryInput.value.trim(),
-    notes: newNotesInput.value.trim(),
-  });
+// Event Listeners
+document.querySelectorAll(".nav-list .nav-item[data-view]").forEach((btn) => {
+  btn.addEventListener("click", () => setView(btn.dataset.view));
 });
 
 searchInput.addEventListener("input", () => {
@@ -602,25 +667,63 @@ searchInput.addEventListener("input", () => {
   render();
 });
 
-filterButtons.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    filterButtons.forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    state.filter = btn.dataset.filter;
-    render();
-  });
-});
-
-categoryFilterSelect.addEventListener("change", () => {
-  state.categoryFilter = categoryFilterSelect.value;
-  render();
-});
-
 sortSelect.addEventListener("change", () => {
-  state.sortBy = sortSelect.value;
+  state.sort = sortSelect.value;
   render();
 });
 
 clearCompletedBtn.addEventListener("click", clearCompleted);
+inlineAddTrigger.addEventListener("click", openInlineComposer);
+inlineCancelBtn.addEventListener("click", closeInlineComposer);
+
+inlineComposer.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const ok = await createTask({
+    title: inlineTitle.value,
+    notes: inlineNotes.value,
+    due_date: inlineDue.value,
+    priority: inlinePriority.value,
+    category: inlineCategory.value,
+  });
+  if (ok) closeInlineComposer();
+});
+
+inlineComposer.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeInlineComposer();
+});
+
+quickAddBtn.addEventListener("click", openQuickModal);
+modalCancelBtn.addEventListener("click", closeQuickModal);
+quickModal.addEventListener("click", (event) => {
+  if (event.target === quickModal) closeQuickModal();
+});
+
+modalComposer.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const ok = await createTask({
+    title: modalTitle.value,
+    notes: modalNotes.value,
+    due_date: modalDue.value,
+    priority: modalPriority.value,
+    category: modalCategory.value,
+  });
+  if (ok) closeQuickModal();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !quickModal.hidden) {
+    closeQuickModal();
+    return;
+  }
+  const tag = document.activeElement?.tagName;
+  if (event.key.toLowerCase() === "q" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+    event.preventDefault();
+    openQuickModal();
+  }
+});
+
+sidebarOpenBtn.addEventListener("click", openMobileSidebar);
+sidebarCloseBtn.addEventListener("click", closeMobileSidebar);
+sidebarBackdrop.addEventListener("click", closeMobileSidebar);
 
 loadTasks();

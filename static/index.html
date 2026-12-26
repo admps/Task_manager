@@ -3,96 +3,239 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Task Manager</title>
+  <title>Task Manager — Todoist Style</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <main class="app">
-    <header class="header">
-      <div>
-        <h1>Task Manager</h1>
-        <p id="task-stats" class="stats">0 tasks</p>
-      </div>
-      <button id="clear-completed-btn" class="btn btn-ghost" type="button" hidden>
-        Clear completed
-      </button>
-    </header>
+  <div class="app-shell">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
-    <form id="add-form" class="add-form-wrapper" autocomplete="off">
-      <div class="add-form">
+    <aside id="sidebar" class="sidebar" aria-label="Navigation">
+      <div class="sidebar-top">
+        <div class="brand">
+          <span class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </span>
+          <span class="brand-name">Task Manager</span>
+        </div>
+        <button id="sidebar-close-btn" class="icon-btn mobile-only" type="button" aria-label="Close sidebar">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <button id="quick-add-btn" class="quick-add-btn" type="button">
+        <span class="quick-add-plus" aria-hidden="true">+</span>
+        <span>Add task</span>
+        <kbd class="shortcut-hint">Q</kbd>
+      </button>
+
+      <div class="sidebar-search">
+        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
         <input
-          id="new-task-input"
-          class="input"
+          id="search-input"
+          class="sidebar-search-input"
+          type="search"
+          placeholder="Search"
+          aria-label="Search tasks"
+        />
+      </div>
+
+      <nav class="nav-list" aria-label="Views">
+        <button class="nav-item active" data-view="inbox" type="button">
+          <svg class="nav-icon icon-inbox" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
+            <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+          </svg>
+          <span class="nav-label">Inbox</span>
+          <span id="count-inbox" class="nav-count">0</span>
+        </button>
+
+        <button class="nav-item" data-view="today" type="button">
+          <svg class="nav-icon icon-today" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span class="nav-label">Today</span>
+          <span id="count-today" class="nav-count">0</span>
+        </button>
+
+        <button class="nav-item" data-view="upcoming" type="button">
+          <svg class="nav-icon icon-upcoming" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+            <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"></path>
+          </svg>
+          <span class="nav-label">Upcoming</span>
+          <span id="count-upcoming" class="nav-count">0</span>
+        </button>
+
+        <button class="nav-item" data-view="completed" type="button">
+          <svg class="nav-icon icon-completed" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+          </svg>
+          <span class="nav-label">Completed</span>
+          <span id="count-completed" class="nav-count">0</span>
+        </button>
+      </nav>
+
+      <div class="projects-section">
+        <div class="projects-header">
+          <span>My Projects</span>
+        </div>
+        <div id="projects-list" class="nav-list"></div>
+      </div>
+    </aside>
+
+    <main class="main-canvas">
+      <header class="view-header">
+        <div class="view-title-group">
+          <button id="sidebar-open-btn" class="icon-btn mobile-only" type="button" aria-label="Open sidebar">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div>
+            <h1 id="view-title">Inbox</h1>
+            <p id="view-subtitle" class="view-subtitle">0 tasks</p>
+          </div>
+        </div>
+
+        <div class="view-controls">
+          <label class="sort-control" aria-label="Sort tasks">
+            <span>Sort:</span>
+            <select id="sort-select" class="sort-select">
+              <option value="default">Default</option>
+              <option value="priority">Priority</option>
+              <option value="due_date">Due date</option>
+            </select>
+          </label>
+          <button id="clear-completed-btn" class="btn btn-subtle" type="button" hidden>
+            Clear completed
+          </button>
+        </div>
+      </header>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+      <ul id="task-list" class="task-list" aria-live="polite"></ul>
+
+      <div id="inline-composer-area" class="inline-composer-area">
+        <button id="inline-add-trigger" class="inline-add-trigger" type="button">
+          <span class="inline-plus">+</span>
+          <span>Add task</span>
+        </button>
+
+        <form id="inline-composer" class="composer-card" autocomplete="off" hidden>
+          <input
+            id="inline-title"
+            class="composer-title"
+            type="text"
+            placeholder="Task name"
+            aria-label="Task name"
+            required
+          />
+          <textarea
+            id="inline-notes"
+            class="composer-notes"
+            rows="2"
+            placeholder="Description"
+            aria-label="Description"
+          ></textarea>
+          <div class="composer-meta-row">
+            <label class="meta-pill">
+              <span>Due</span>
+              <input id="inline-due" type="date" aria-label="Due date" />
+            </label>
+            <label class="meta-pill">
+              <span>Priority</span>
+              <select id="inline-priority" aria-label="Priority">
+                <option value="low">P3 · Low</option>
+                <option value="medium" selected>P2 · Medium</option>
+                <option value="high">P1 · High</option>
+              </select>
+            </label>
+            <label class="meta-pill">
+              <span>#</span>
+              <input id="inline-category" type="text" list="project-suggestions" placeholder="Project" aria-label="Project" />
+            </label>
+          </div>
+          <div class="composer-footer">
+            <button id="inline-cancel-btn" class="btn btn-cancel" type="button">Cancel</button>
+            <button class="btn btn-todoist" type="submit">Add task</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="empty-state" class="empty-state" hidden>
+        <div class="empty-illustration" aria-hidden="true">✓</div>
+        <p id="empty-title" class="empty-title">Your peace of mind is priceless</p>
+        <p id="empty-desc" class="empty-desc">Add a task below to get started.</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- Quick Add Modal -->
+  <div id="quick-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+      <h2 id="modal-heading" class="sr-only">Quick Add Task</h2>
+      <form id="modal-composer" class="composer-card modal-card" autocomplete="off">
+        <input
+          id="modal-title"
+          class="composer-title"
           type="text"
-          placeholder="Add a new task..."
-          aria-label="New task title"
+          placeholder="Task name"
+          aria-label="Task name"
           required
         />
-        <button class="btn btn-primary" type="submit">Add Task</button>
-      </div>
-      <div class="add-meta">
-        <select id="new-priority-select" class="input select-input" aria-label="Task priority">
-          <option value="low">Low priority</option>
-          <option value="medium" selected>Medium priority</option>
-          <option value="high">High priority</option>
-        </select>
-        <input
-          id="new-due-date-input"
-          class="input date-input"
-          type="date"
-          aria-label="Due date"
-        />
-        <input
-          id="new-category-input"
-          class="input category-input"
-          type="text"
-          list="category-suggestions"
-          placeholder="Category (optional)"
-          aria-label="Category"
-        />
-        <datalist id="category-suggestions"></datalist>
-      </div>
-      <details class="add-notes-toggle">
-        <summary>Add notes</summary>
         <textarea
-          id="new-notes-input"
-          class="input notes-textarea"
+          id="modal-notes"
+          class="composer-notes"
           rows="2"
-          placeholder="Optional notes..."
-          aria-label="Task notes"
+          placeholder="Description"
+          aria-label="Description"
         ></textarea>
-      </details>
-    </form>
+        <div class="composer-meta-row">
+          <label class="meta-pill">
+            <span>Due</span>
+            <input id="modal-due" type="date" aria-label="Due date" />
+          </label>
+          <label class="meta-pill">
+            <span>Priority</span>
+            <select id="modal-priority" aria-label="Priority">
+              <option value="low">P3 · Low</option>
+              <option value="medium" selected>P2 · Medium</option>
+              <option value="high">P1 · High</option>
+            </select>
+          </label>
+          <label class="meta-pill">
+            <span>#</span>
+            <input id="modal-category" type="text" list="project-suggestions" placeholder="Project" aria-label="Project" />
+          </label>
+        </div>
+        <div class="composer-footer">
+          <button id="modal-cancel-btn" class="btn btn-cancel" type="button">Cancel</button>
+          <button class="btn btn-todoist" type="submit">Add task</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-    <section class="toolbar" aria-label="Filter, sort, and search tasks">
-      <input
-        id="search-input"
-        class="input search-input"
-        type="search"
-        placeholder="Search title, category, or notes..."
-        aria-label="Search tasks"
-      />
-      <div class="filters" role="group" aria-label="Task filter">
-        <button class="filter-btn active" data-filter="all" type="button">All</button>
-        <button class="filter-btn" data-filter="active" type="button">Active</button>
-        <button class="filter-btn" data-filter="completed" type="button">Completed</button>
-      </div>
-      <select id="category-filter" class="input select-input toolbar-select" aria-label="Filter by category">
-        <option value="all">All categories</option>
-      </select>
-      <select id="sort-select" class="input select-input toolbar-select" aria-label="Sort tasks">
-        <option value="default">Sort: Default</option>
-        <option value="priority">Sort: Priority</option>
-        <option value="due_date">Sort: Due date</option>
-      </select>
-    </section>
-
-    <div id="error-banner" class="error-banner" role="alert" hidden></div>
-
-    <ul id="task-list" class="task-list" aria-live="polite"></ul>
-
-    <p id="empty-state" class="empty-state" hidden>No tasks yet.</p>
-  </main>
+  <datalist id="project-suggestions"></datalist>
 
   <script src="/static/app.js"></script>
 </body>
