@@ -598,6 +598,10 @@ h1 {
   justify-content: center;
 }
 
+.icon-btn svg[hidden] {
+  display: none;
+}
+
 .icon-btn:hover {
   background: var(--sidebar-hover);
   color: var(--text);

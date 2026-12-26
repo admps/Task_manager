@@ -112,8 +112,8 @@ function formatDueDate(iso) {
 function applyTheme(theme) {
   const isDark = theme === "dark";
   document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
-  themeIconMoon.hidden = isDark;
-  themeIconSun.hidden = !isDark;
+  themeIconMoon.toggleAttribute("hidden", isDark);
+  themeIconSun.toggleAttribute("hidden", !isDark);
   localStorage.setItem("taskit_theme", isDark ? "dark" : "light");
 }
 
