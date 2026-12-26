@@ -223,7 +223,7 @@ def run_server(host="127.0.0.1", port=8000, open_browser=True):
     server = ThreadingHTTPServer((host, port), TaskManagerHandler)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
-    print(f"Task Manager UI running at {url} (Press Ctrl+C to stop)")
+    print(f"Taskit UI running at {url} (Press Ctrl+C to stop)")
 
     if open_browser:
         threading.Timer(0.3, lambda: webbrowser.open(url)).start()
@@ -237,7 +237,7 @@ def run_server(host="127.0.0.1", port=8000, open_browser=True):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run the Task Manager Web UI.")
+    parser = argparse.ArgumentParser(description="Run the Taskit Web UI.")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind to")
     parser.add_argument("--port", type=int, default=8000, help="Port to listen on")
     parser.add_argument("--no-browser", action="store_true", help="Do not open browser automatically")

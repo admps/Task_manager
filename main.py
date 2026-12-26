@@ -11,7 +11,7 @@ from task_manager import (
 
 def show_menu():
     print("\n==============================")
-    print("       TASK MANAGER")
+    print("          TASKIT")
     print("==============================")
     print("1. Add task")
     print("2. Show tasks")

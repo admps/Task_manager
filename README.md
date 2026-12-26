@@ -1,8 +1,8 @@
-# Task Manager
+# Taskit
 
 A lightweight Python task-tracking application with both a **command-line interface (CLI)** and a **Todoist-inspired Web UI**, sharing a single local JSON file (`tasks.json`) for storage and built with zero external dependencies.
 
-![Task Manager Web UI](docs/screenshot.png)
+![Taskit Web UI](docs/screenshot.png)
 
 ## Features
 
