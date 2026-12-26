@@ -9,9 +9,13 @@ from urllib.parse import urlparse
 
 from task_manager import (
     load_tasks,
+    next_due_date,
     normalize_due_date,
+    normalize_labels,
     normalize_priority,
+    normalize_recurrence,
     normalize_subtasks,
+    normalize_task,
     save_tasks,
 )
 
@@ -109,6 +113,67 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"tasks": remaining})
             return
 
+        if path == "/api/tasks/reorder":
+            data, err = self._read_json_body()
+            if err:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": err})
+                return
+            try:
+                from_idx = int(data.get("from_index"))
+                to_idx = int(data.get("to_index"))
+            except (TypeError, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid indices."})
+                return
+
+            with TASKS_LOCK:
+                tasks = load_tasks()
+                if not (0 <= from_idx < len(tasks)) or not (0 <= to_idx < len(tasks)):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Index out of range."})
+                    return
+                item = tasks.pop(from_idx)
+                tasks.insert(to_idx, item)
+                save_tasks(tasks)
+            self._send_json(HTTPStatus.OK, {"tasks": tasks})
+            return
+
+        if path == "/api/tasks/restore":
+            data, err = self._read_json_body()
+            if err:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": err})
+                return
+            restored = normalize_task(data.get("task"))
+            if not restored:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid task payload."})
+                return
+            with TASKS_LOCK:
+                tasks = load_tasks()
+                try:
+                    idx = int(data.get("index", len(tasks)))
+                except (TypeError, ValueError):
+                    idx = len(tasks)
+                idx = max(0, min(len(tasks), idx))
+                tasks.insert(idx, restored)
+                save_tasks(tasks)
+            self._send_json(HTTPStatus.OK, {"tasks": tasks})
+            return
+
+        if path == "/api/tasks/import":
+            data, err = self._read_json_body()
+            if err:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": err})
+                return
+            raw_list = data.get("tasks")
+            if not isinstance(raw_list, list):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "'tasks' must be a list."})
+                return
+            imported_tasks = [t for t in (normalize_task(item) for item in raw_list) if t is not None]
+            mode = str(data.get("mode", "merge")).strip().lower()
+            with TASKS_LOCK:
+                tasks = imported_tasks if mode == "replace" else load_tasks() + imported_tasks
+                save_tasks(tasks)
+            self._send_json(HTTPStatus.OK, {"tasks": tasks, "imported": len(imported_tasks)})
+            return
+
         if path != "/api/tasks":
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
             return
@@ -127,6 +192,8 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
             priority = normalize_priority(data.get("priority"), default="medium")
             due_date = normalize_due_date(data.get("due_date"))
             subtasks = normalize_subtasks(data.get("subtasks"))
+            recurrence = normalize_recurrence(data.get("recurrence"))
+            labels = normalize_labels(data.get("labels"))
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
@@ -144,6 +211,8 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
                 "category": category,
                 "notes": notes,
                 "subtasks": subtasks,
+                "recurrence": recurrence,
+                "labels": labels,
             }
             tasks.append(task)
             save_tasks(tasks)
@@ -175,6 +244,8 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
                     return
                 tasks[index]["title"] = new_title
 
+            was_completed = bool(tasks[index].get("completed"))
+
             if "completed" in data:
                 tasks[index]["completed"] = bool(data["completed"])
 
@@ -185,6 +256,10 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
                     tasks[index]["due_date"] = normalize_due_date(data["due_date"])
                 if "subtasks" in data:
                     tasks[index]["subtasks"] = normalize_subtasks(data["subtasks"])
+                if "recurrence" in data:
+                    tasks[index]["recurrence"] = normalize_recurrence(data["recurrence"])
+                if "labels" in data:
+                    tasks[index]["labels"] = normalize_labels(data["labels"])
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return
@@ -194,6 +269,25 @@ class TaskManagerHandler(BaseHTTPRequestHandler):
 
             if "notes" in data:
                 tasks[index]["notes"] = str(data["notes"] or "").strip()
+
+            recurrence = tasks[index].get("recurrence", "")
+            if not was_completed and tasks[index]["completed"] and recurrence:
+                next_task = {
+                    "title": tasks[index]["title"],
+                    "completed": False,
+                    "priority": tasks[index].get("priority", "medium"),
+                    "due_date": next_due_date(tasks[index].get("due_date"), recurrence),
+                    "category": tasks[index].get("category", ""),
+                    "notes": tasks[index].get("notes", ""),
+                    "subtasks": [
+                        {"title": s["title"], "completed": False}
+                        for s in tasks[index].get("subtasks", [])
+                    ],
+                    "recurrence": recurrence,
+                    "labels": list(tasks[index].get("labels", [])),
+                }
+                tasks[index]["recurrence"] = ""
+                tasks.insert(index + 1, next_task)
 
             save_tasks(tasks)
             updated = tasks[index]

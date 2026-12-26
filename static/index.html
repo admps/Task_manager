@@ -20,12 +20,30 @@
           </span>
           <span class="brand-name">Taskit</span>
         </div>
-        <button id="sidebar-close-btn" class="icon-btn mobile-only" type="button" aria-label="Close sidebar">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
+        <div class="sidebar-top-actions">
+          <button id="theme-toggle-btn" class="icon-btn" type="button" title="Toggle dark mode" aria-label="Toggle dark mode">
+            <svg id="theme-icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <svg id="theme-icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" hidden>
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+          </button>
+          <button id="sidebar-close-btn" class="icon-btn mobile-only" type="button" aria-label="Close sidebar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <button id="quick-add-btn" class="quick-add-btn" type="button">
@@ -97,6 +115,26 @@
         </div>
         <div id="projects-list" class="nav-list"></div>
       </div>
+
+      <div id="labels-section" class="projects-section" hidden>
+        <div class="projects-header">
+          <span>Labels</span>
+        </div>
+        <div id="labels-list" class="nav-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="projects-header">
+          <span>Backup &amp; Export</span>
+        </div>
+        <div class="export-actions">
+          <button id="export-json-btn" class="btn-mini" type="button">JSON</button>
+          <button id="export-csv-btn" class="btn-mini" type="button">CSV</button>
+          <button id="export-md-btn" class="btn-mini" type="button">Markdown</button>
+          <label class="btn-mini import-label" for="import-json-input">Import</label>
+          <input id="import-json-input" type="file" accept=".json,application/json" hidden />
+        </div>
+      </div>
     </aside>
 
     <main class="main-canvas">
@@ -145,7 +183,7 @@
             id="inline-title"
             class="composer-title"
             type="text"
-            placeholder="Task name"
+            placeholder="Task name (try: Pay rent tomorrow p1 #Personal @bills every month)"
             aria-label="Task name"
             required
           />
@@ -156,6 +194,15 @@
             placeholder="Description"
             aria-label="Description"
           ></textarea>
+
+          <div class="subtask-editor" id="inline-subtask-editor">
+            <ul id="inline-subtask-list" class="composer-subtask-list"></ul>
+            <div class="subtask-add-row">
+              <input id="inline-subtask-input" class="subtask-add-input" type="text" placeholder="+ Add sub-task" aria-label="Add sub-task" />
+              <button id="inline-subtask-add-btn" class="btn-mini" type="button">Add</button>
+            </div>
+          </div>
+
           <div class="composer-meta-row">
             <label class="meta-pill">
               <span>Due</span>
@@ -170,8 +217,21 @@
               </select>
             </label>
             <label class="meta-pill">
+              <span>Repeat</span>
+              <select id="inline-recurrence" aria-label="Repeat">
+                <option value="">None</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </label>
+            <label class="meta-pill">
               <span>#</span>
               <input id="inline-category" type="text" list="project-suggestions" placeholder="Project" aria-label="Project" />
+            </label>
+            <label class="meta-pill">
+              <span>@</span>
+              <input id="inline-labels" type="text" placeholder="labels, comma-sep" aria-label="Labels" />
             </label>
           </div>
           <div class="composer-footer">
@@ -198,7 +258,7 @@
           id="modal-title"
           class="composer-title"
           type="text"
-          placeholder="Task name"
+          placeholder="Task name (try: Call dentist tomorrow p1 @health)"
           aria-label="Task name"
           required
         />
@@ -209,6 +269,15 @@
           placeholder="Description"
           aria-label="Description"
         ></textarea>
+
+        <div class="subtask-editor" id="modal-subtask-editor">
+          <ul id="modal-subtask-list" class="composer-subtask-list"></ul>
+          <div class="subtask-add-row">
+            <input id="modal-subtask-input" class="subtask-add-input" type="text" placeholder="+ Add sub-task" aria-label="Add sub-task" />
+            <button id="modal-subtask-add-btn" class="btn-mini" type="button">Add</button>
+          </div>
+        </div>
+
         <div class="composer-meta-row">
           <label class="meta-pill">
             <span>Due</span>
@@ -223,8 +292,21 @@
             </select>
           </label>
           <label class="meta-pill">
+            <span>Repeat</span>
+            <select id="modal-recurrence" aria-label="Repeat">
+              <option value="">None</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </label>
+          <label class="meta-pill">
             <span>#</span>
             <input id="modal-category" type="text" list="project-suggestions" placeholder="Project" aria-label="Project" />
+          </label>
+          <label class="meta-pill">
+            <span>@</span>
+            <input id="modal-labels" type="text" placeholder="labels, comma-sep" aria-label="Labels" />
           </label>
         </div>
         <div class="composer-footer">
@@ -233,6 +315,13 @@
         </div>
       </form>
     </div>
+  </div>
+
+  <!-- Undo Toast -->
+  <div id="undo-toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toast-message">Task deleted</span>
+    <button id="toast-undo-btn" class="toast-undo-btn" type="button">Undo</button>
+    <button id="toast-close-btn" class="toast-close-btn" type="button" aria-label="Dismiss">&times;</button>
   </div>
 
   <datalist id="project-suggestions"></datalist>

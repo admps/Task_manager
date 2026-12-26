@@ -4,20 +4,37 @@ const state = {
   search: "",
   sort: "default",
   editingIndex: null,
+  inlineSubtasks: [],
+  modalSubtasks: [],
+  lastDeleted: null,
+  toastTimer: null,
+  dragFromIndex: null,
 };
 
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
 const PRIORITY_LABEL = { high: "P1", medium: "P2", low: "P3" };
+const RECURRENCE_LABEL = { daily: "Daily", weekly: "Weekly", monthly: "Monthly" };
 
 const sidebar = document.getElementById("sidebar");
 const sidebarBackdrop = document.getElementById("sidebar-backdrop");
 const sidebarOpenBtn = document.getElementById("sidebar-open-btn");
 const sidebarCloseBtn = document.getElementById("sidebar-close-btn");
 
+const themeToggleBtn = document.getElementById("theme-toggle-btn");
+const themeIconMoon = document.getElementById("theme-icon-moon");
+const themeIconSun = document.getElementById("theme-icon-sun");
+
 const quickAddBtn = document.getElementById("quick-add-btn");
 const searchInput = document.getElementById("search-input");
 const projectsList = document.getElementById("projects-list");
+const labelsSection = document.getElementById("labels-section");
+const labelsList = document.getElementById("labels-list");
 const projectSuggestions = document.getElementById("project-suggestions");
+
+const exportJsonBtn = document.getElementById("export-json-btn");
+const exportCsvBtn = document.getElementById("export-csv-btn");
+const exportMdBtn = document.getElementById("export-md-btn");
+const importJsonInput = document.getElementById("import-json-input");
 
 const viewTitle = document.getElementById("view-title");
 const viewSubtitle = document.getElementById("view-subtitle");
@@ -36,8 +53,13 @@ const inlineTitle = document.getElementById("inline-title");
 const inlineNotes = document.getElementById("inline-notes");
 const inlineDue = document.getElementById("inline-due");
 const inlinePriority = document.getElementById("inline-priority");
+const inlineRecurrence = document.getElementById("inline-recurrence");
 const inlineCategory = document.getElementById("inline-category");
+const inlineLabels = document.getElementById("inline-labels");
 const inlineCancelBtn = document.getElementById("inline-cancel-btn");
+const inlineSubtaskList = document.getElementById("inline-subtask-list");
+const inlineSubtaskInput = document.getElementById("inline-subtask-input");
+const inlineSubtaskAddBtn = document.getElementById("inline-subtask-add-btn");
 
 const quickModal = document.getElementById("quick-modal");
 const modalComposer = document.getElementById("modal-composer");
@@ -45,24 +67,34 @@ const modalTitle = document.getElementById("modal-title");
 const modalNotes = document.getElementById("modal-notes");
 const modalDue = document.getElementById("modal-due");
 const modalPriority = document.getElementById("modal-priority");
+const modalRecurrence = document.getElementById("modal-recurrence");
 const modalCategory = document.getElementById("modal-category");
+const modalLabels = document.getElementById("modal-labels");
 const modalCancelBtn = document.getElementById("modal-cancel-btn");
+const modalSubtaskList = document.getElementById("modal-subtask-list");
+const modalSubtaskInput = document.getElementById("modal-subtask-input");
+const modalSubtaskAddBtn = document.getElementById("modal-subtask-add-btn");
+
+const undoToast = document.getElementById("undo-toast");
+const toastMessage = document.getElementById("toast-message");
+const toastUndoBtn = document.getElementById("toast-undo-btn");
+const toastCloseBtn = document.getElementById("toast-close-btn");
+
+function offsetIsoDate(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 function todayIso() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return offsetIsoDate(0);
 }
 
 function tomorrowIso() {
-  const now = new Date();
-  now.setDate(now.getDate() + 1);
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return offsetIsoDate(1);
 }
 
 function formatDueDate(iso) {
@@ -77,6 +109,82 @@ function formatDueDate(iso) {
   return { label: formatted, cls: "upcoming" };
 }
 
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+  themeIconMoon.hidden = isDark;
+  themeIconSun.hidden = !isDark;
+  localStorage.setItem("taskit_theme", isDark ? "dark" : "light");
+}
+
+function initTheme() {
+  const saved = localStorage.getItem("taskit_theme");
+  if (saved) {
+    applyTheme(saved);
+    return;
+  }
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  applyTheme(prefersDark ? "dark" : "light");
+}
+
+function parseNaturalLanguage(rawTitle) {
+  let text = rawTitle.trim();
+  const parsed = { due_date: "", priority: "", recurrence: "", category: "", labels: [] };
+
+  const prioMatch = text.match(/(?:^|\s)(p[123])(?=\s|$)/i);
+  if (prioMatch) {
+    const map = { p1: "high", p2: "medium", p3: "low" };
+    parsed.priority = map[prioMatch[1].toLowerCase()];
+    text = text.replace(prioMatch[0], " ");
+  }
+
+  const recRules = [
+    [/\b(?:every\s+day|daily)\b/i, "daily"],
+    [/\b(?:every\s+week|weekly)\b/i, "weekly"],
+    [/\b(?:every\s+month|monthly)\b/i, "monthly"],
+  ];
+  for (const [regex, val] of recRules) {
+    if (regex.test(text)) {
+      parsed.recurrence = val;
+      text = text.replace(regex, " ");
+      break;
+    }
+  }
+
+  if (/\btoday\b/i.test(text)) {
+    parsed.due_date = todayIso();
+    text = text.replace(/\btoday\b/i, " ");
+  } else if (/\btomorrow\b/i.test(text)) {
+    parsed.due_date = tomorrowIso();
+    text = text.replace(/\btomorrow\b/i, " ");
+  } else if (/\bnext\s+week\b/i.test(text)) {
+    parsed.due_date = offsetIsoDate(7);
+    text = text.replace(/\bnext\s+week\b/i, " ");
+  }
+
+  const catMatch = text.match(/(?:^|\s)#([A-Za-z0-9_-]+)/);
+  if (catMatch) {
+    parsed.category = catMatch[1];
+    text = text.replace(catMatch[0], " ");
+  }
+
+  const labelMatches = [...text.matchAll(/(?:^|\s)@([A-Za-z0-9_-]+)/g)];
+  for (const m of labelMatches) {
+    parsed.labels.push(m[1]);
+    text = text.replace(m[0], " ");
+  }
+
+  const cleanTitle = text.replace(/\s{2,}/g, " ").trim();
+  return { title: cleanTitle || rawTitle.trim(), ...parsed };
+}
+
+function parseLabelInput(value) {
+  return String(value || "")
+    .split(",")
+    .map((s) => s.trim().replace(/^@+/, ""))
+    .filter(Boolean);
+}
+
 function showError(message) {
   if (!message) {
     errorBanner.hidden = true;
@@ -85,6 +193,24 @@ function showError(message) {
   }
   errorBanner.textContent = message;
   errorBanner.hidden = false;
+}
+
+function showUndoToast(message, deletedTask, deletedIndex) {
+  clearTimeout(state.toastTimer);
+  state.lastDeleted = { task: deletedTask, index: deletedIndex };
+  toastMessage.textContent = message;
+  toastUndoBtn.hidden = false;
+  undoToast.hidden = false;
+  state.toastTimer = setTimeout(() => {
+    undoToast.hidden = true;
+    state.lastDeleted = null;
+  }, 6000);
+}
+
+function hideToast() {
+  clearTimeout(state.toastTimer);
+  undoToast.hidden = true;
+  state.lastDeleted = null;
 }
 
 async function apiRequest(url, options = {}) {
@@ -99,15 +225,30 @@ async function apiRequest(url, options = {}) {
   return data;
 }
 
-function getProjects() {
-  const counts = new Map();
+function getProjectsAndLabels() {
+  const projects = new Map();
+  const labels = new Map();
+
   for (const task of state.tasks) {
     const cat = (task.category || "").trim();
-    if (!cat) continue;
-    if (!counts.has(cat)) counts.set(cat, 0);
-    if (!task.completed) counts.set(cat, counts.get(cat) + 1);
+    if (cat) {
+      if (!projects.has(cat)) projects.set(cat, 0);
+      if (!task.completed) projects.set(cat, projects.get(cat) + 1);
+    }
+    if (Array.isArray(task.labels)) {
+      for (const rawLbl of task.labels) {
+        const lbl = String(rawLbl).trim();
+        if (!lbl) continue;
+        if (!labels.has(lbl)) labels.set(lbl, 0);
+        if (!task.completed) labels.set(lbl, labels.get(lbl) + 1);
+      }
+    }
   }
-  return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+  return {
+    projects: Array.from(projects.entries()).sort((a, b) => a[0].localeCompare(b[0])),
+    labels: Array.from(labels.entries()).sort((a, b) => a[0].localeCompare(b[0])),
+  };
 }
 
 function updateSidebarCounts() {
@@ -125,9 +266,7 @@ function updateSidebarCounts() {
     inbox += 1;
     if (task.due_date) {
       upcoming += 1;
-      if (task.due_date <= today) {
-        todayCount += 1;
-      }
+      if (task.due_date <= today) todayCount += 1;
     }
   }
 
@@ -136,7 +275,7 @@ function updateSidebarCounts() {
   document.getElementById("count-upcoming").textContent = upcoming;
   document.getElementById("count-completed").textContent = completed;
 
-  const projects = getProjects();
+  const { projects, labels } = getProjectsAndLabels();
   projectsList.innerHTML = "";
   projectSuggestions.innerHTML = "";
 
@@ -167,6 +306,31 @@ function updateSidebarCounts() {
     projectsList.appendChild(btn);
   }
 
+  labelsList.innerHTML = "";
+  labelsSection.hidden = labels.length === 0;
+  for (const [name, count] of labels) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `nav-item${state.view === `label:${name}` ? " active" : ""}`;
+    btn.dataset.view = `label:${name}`;
+
+    const at = document.createElement("span");
+    at.className = "project-hash";
+    at.textContent = "@";
+
+    const label = document.createElement("span");
+    label.className = "nav-label";
+    label.textContent = name;
+
+    const badge = document.createElement("span");
+    badge.className = "nav-count";
+    badge.textContent = count;
+
+    btn.append(at, label, badge);
+    btn.addEventListener("click", () => setView(`label:${name}`));
+    labelsList.appendChild(btn);
+  }
+
   document.querySelectorAll(".nav-list .nav-item[data-view]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === state.view);
   });
@@ -180,7 +344,8 @@ function getVisibleTasks() {
 
   if (query) {
     items = items.filter(({ task }) => {
-      const hay = `${task.title} ${task.notes || ""} ${task.category || ""}`.toLowerCase();
+      const lbls = (task.labels || []).join(" ");
+      const hay = `${task.title} ${task.notes || ""} ${task.category || ""} ${lbls}`.toLowerCase();
       return hay.includes(query);
     });
   } else if (state.view === "inbox") {
@@ -194,6 +359,11 @@ function getVisibleTasks() {
   } else if (state.view.startsWith("project:")) {
     const project = state.view.slice("project:".length);
     items = items.filter(({ task }) => !task.completed && (task.category || "").trim() === project);
+  } else if (state.view.startsWith("label:")) {
+    const label = state.view.slice("label:".length).toLowerCase();
+    items = items.filter(({ task }) =>
+      !task.completed && (task.labels || []).some((l) => l.toLowerCase() === label)
+    );
   }
 
   if (state.sort === "priority") {
@@ -222,6 +392,8 @@ function updateHeader(visibleCount) {
     viewTitle.textContent = "Completed";
   } else if (state.view.startsWith("project:")) {
     viewTitle.textContent = `# ${state.view.slice("project:".length)}`;
+  } else if (state.view.startsWith("label:")) {
+    viewTitle.textContent = `@ ${state.view.slice("label:".length)}`;
   }
 
   const label = visibleCount === 1 ? "task" : "tasks";
@@ -230,6 +402,37 @@ function updateHeader(visibleCount) {
   const completedTotal = state.tasks.filter((t) => t.completed).length;
   clearCompletedBtn.hidden = completedTotal === 0 || state.view !== "completed";
   inlineComposerArea.hidden = state.view === "completed" || Boolean(state.search.trim());
+}
+
+function renderComposerSubtasks(listEl, subtasks) {
+  listEl.innerHTML = "";
+  subtasks.forEach((sub, idx) => {
+    const li = document.createElement("li");
+    li.className = "composer-subtask-row";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = Boolean(sub.completed);
+    cb.addEventListener("change", () => {
+      sub.completed = cb.checked;
+    });
+
+    const span = document.createElement("span");
+    span.textContent = sub.title;
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "icon-btn";
+    rmBtn.textContent = "×";
+    rmBtn.setAttribute("aria-label", "Remove sub-task");
+    rmBtn.addEventListener("click", () => {
+      subtasks.splice(idx, 1);
+      renderComposerSubtasks(listEl, subtasks);
+    });
+
+    li.append(cb, span, rmBtn);
+    listEl.appendChild(li);
+  });
 }
 
 function renderEditRow(li, task, index) {
@@ -248,6 +451,41 @@ function renderEditRow(li, task, index) {
   notesInput.rows = 2;
   notesInput.placeholder = "Description";
   notesInput.value = task.notes || "";
+
+  const draftSubtasks = (task.subtasks || []).map((s) => ({ ...s }));
+  const subEditor = document.createElement("div");
+  subEditor.className = "subtask-editor";
+  const subUl = document.createElement("ul");
+  subUl.className = "composer-subtask-list";
+  renderComposerSubtasks(subUl, draftSubtasks);
+
+  const subAddRow = document.createElement("div");
+  subAddRow.className = "subtask-add-row";
+  const subInput = document.createElement("input");
+  subInput.type = "text";
+  subInput.className = "subtask-add-input";
+  subInput.placeholder = "+ Add sub-task";
+  const subAddBtn = document.createElement("button");
+  subAddBtn.type = "button";
+  subAddBtn.className = "btn-mini";
+  subAddBtn.textContent = "Add";
+
+  const addEditSubtask = () => {
+    const val = subInput.value.trim();
+    if (!val) return;
+    draftSubtasks.push({ title: val, completed: false });
+    subInput.value = "";
+    renderComposerSubtasks(subUl, draftSubtasks);
+  };
+  subAddBtn.addEventListener("click", addEditSubtask);
+  subInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addEditSubtask();
+    }
+  });
+  subAddRow.append(subInput, subAddBtn);
+  subEditor.append(subUl, subAddRow);
 
   const metaRow = document.createElement("div");
   metaRow.className = "composer-meta-row";
@@ -273,6 +511,19 @@ function renderEditRow(li, task, index) {
   }
   prioLabel.appendChild(prioSelect);
 
+  const recLabel = document.createElement("label");
+  recLabel.className = "meta-pill";
+  recLabel.innerHTML = "<span>Repeat</span>";
+  const recSelect = document.createElement("select");
+  for (const [val, text] of [["", "None"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]]) {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = text;
+    if ((task.recurrence || "") === val) opt.selected = true;
+    recSelect.appendChild(opt);
+  }
+  recLabel.appendChild(recSelect);
+
   const catLabel = document.createElement("label");
   catLabel.className = "meta-pill";
   catLabel.innerHTML = "<span>#</span>";
@@ -283,7 +534,16 @@ function renderEditRow(li, task, index) {
   catInput.value = task.category || "";
   catLabel.appendChild(catInput);
 
-  metaRow.append(dueLabel, prioLabel, catLabel);
+  const lblLabel = document.createElement("label");
+  lblLabel.className = "meta-pill";
+  lblLabel.innerHTML = "<span>@</span>";
+  const lblInput = document.createElement("input");
+  lblInput.type = "text";
+  lblInput.placeholder = "labels, comma-sep";
+  lblInput.value = (task.labels || []).join(", ");
+  lblLabel.appendChild(lblInput);
+
+  metaRow.append(dueLabel, prioLabel, recLabel, catLabel, lblLabel);
 
   const footer = document.createElement("div");
   footer.className = "composer-footer";
@@ -303,7 +563,7 @@ function renderEditRow(li, task, index) {
   saveBtn.textContent = "Save";
 
   footer.append(cancelBtn, saveBtn);
-  form.append(titleInput, notesInput, metaRow, footer);
+  form.append(titleInput, notesInput, subEditor, metaRow, footer);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -312,7 +572,10 @@ function renderEditRow(li, task, index) {
       notes: notesInput.value,
       due_date: dueInput.value,
       priority: prioSelect.value,
+      recurrence: recSelect.value,
       category: catInput.value,
+      labels: parseLabelInput(lblInput.value),
+      subtasks: draftSubtasks,
     });
   });
 
@@ -335,6 +598,7 @@ function render() {
   const visible = getVisibleTasks();
   updateHeader(visible.length);
 
+  const canDrag = state.sort === "default" && !state.search.trim();
   taskList.innerHTML = "";
 
   if (visible.length === 0) {
@@ -365,6 +629,39 @@ function render() {
       renderEditRow(li, task, index);
       taskList.appendChild(li);
       continue;
+    }
+
+    if (canDrag) {
+      li.draggable = true;
+      li.addEventListener("dragstart", () => {
+        state.dragFromIndex = index;
+        li.classList.add("dragging");
+      });
+      li.addEventListener("dragend", () => {
+        state.dragFromIndex = null;
+        li.classList.remove("dragging");
+        document.querySelectorAll(".task-row.drag-over").forEach((el) => el.classList.remove("drag-over"));
+      });
+      li.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        if (state.dragFromIndex !== null && state.dragFromIndex !== index) {
+          li.classList.add("drag-over");
+        }
+      });
+      li.addEventListener("dragleave", () => li.classList.remove("drag-over"));
+      li.addEventListener("drop", (e) => {
+        e.preventDefault();
+        li.classList.remove("drag-over");
+        if (state.dragFromIndex !== null && state.dragFromIndex !== index) {
+          reorderTasks(state.dragFromIndex, index);
+        }
+      });
+
+      const handle = document.createElement("span");
+      handle.className = "drag-handle";
+      handle.textContent = "⋮⋮";
+      handle.title = "Drag to reorder";
+      li.appendChild(handle);
     }
 
     const circleBtn = document.createElement("button");
@@ -420,9 +717,11 @@ function render() {
 
     const dueInfo = formatDueDate(task.due_date);
     const hasPriorityBadge = task.priority === "high" || task.priority === "medium";
+    const hasRecurrence = Boolean(task.recurrence);
+    const hasLabels = Array.isArray(task.labels) && task.labels.length > 0;
     const hasCategory = Boolean((task.category || "").trim());
 
-    if (dueInfo || hasPriorityBadge || hasCategory) {
+    if (dueInfo || hasPriorityBadge || hasRecurrence || hasLabels || hasCategory) {
       const meta = document.createElement("div");
       meta.className = "task-meta";
 
@@ -433,11 +732,28 @@ function render() {
         meta.appendChild(dueSpan);
       }
 
+      if (hasRecurrence) {
+        const recSpan = document.createElement("span");
+        recSpan.className = "meta-recurrence";
+        recSpan.textContent = `↻ ${RECURRENCE_LABEL[task.recurrence] || task.recurrence}`;
+        meta.appendChild(recSpan);
+      }
+
       if (hasPriorityBadge) {
         const prioSpan = document.createElement("span");
         prioSpan.className = `meta-priority ${task.priority}`;
         prioSpan.textContent = PRIORITY_LABEL[task.priority];
         meta.appendChild(prioSpan);
+      }
+
+      if (hasLabels) {
+        for (const lbl of task.labels) {
+          const lblSpan = document.createElement("span");
+          lblSpan.className = "meta-label";
+          lblSpan.textContent = `@${lbl}`;
+          lblSpan.addEventListener("click", () => setView(`label:${lbl}`));
+          meta.appendChild(lblSpan);
+        }
       }
 
       if (hasCategory) {
@@ -503,12 +819,18 @@ function openInlineComposer() {
   inlineComposer.hidden = false;
   inlineDue.value = state.view === "today" ? todayIso() : "";
   inlineCategory.value = state.view.startsWith("project:") ? state.view.slice("project:".length) : "";
+  inlineLabels.value = state.view.startsWith("label:") ? state.view.slice("label:".length) : "";
   inlinePriority.value = "medium";
+  inlineRecurrence.value = "";
+  state.inlineSubtasks = [];
+  renderComposerSubtasks(inlineSubtaskList, state.inlineSubtasks);
   inlineTitle.focus();
 }
 
 function closeInlineComposer() {
   inlineComposer.reset();
+  state.inlineSubtasks = [];
+  renderComposerSubtasks(inlineSubtaskList, state.inlineSubtasks);
   inlineComposer.hidden = true;
   inlineAddTrigger.hidden = false;
 }
@@ -516,13 +838,19 @@ function closeInlineComposer() {
 function openQuickModal() {
   modalDue.value = state.view === "today" ? todayIso() : "";
   modalCategory.value = state.view.startsWith("project:") ? state.view.slice("project:".length) : "";
+  modalLabels.value = state.view.startsWith("label:") ? state.view.slice("label:".length) : "";
   modalPriority.value = "medium";
+  modalRecurrence.value = "";
+  state.modalSubtasks = [];
+  renderComposerSubtasks(modalSubtaskList, state.modalSubtasks);
   quickModal.hidden = false;
   modalTitle.focus();
 }
 
 function closeQuickModal() {
   modalComposer.reset();
+  state.modalSubtasks = [];
+  renderComposerSubtasks(modalSubtaskList, state.modalSubtasks);
   quickModal.hidden = true;
 }
 
@@ -548,11 +876,17 @@ async function loadTasks() {
 }
 
 async function createTask(payload) {
-  const title = payload.title.trim();
+  const nl = parseNaturalLanguage(payload.title);
+  const title = nl.title.trim();
   if (!title) {
     showError("Task cannot be empty.");
     return false;
   }
+
+  const combinedLabels = Array.from(
+    new Set([...parseLabelInput(payload.labels), ...nl.labels])
+  );
+
   try {
     showError("");
     const data = await apiRequest("/api/tasks", {
@@ -560,9 +894,12 @@ async function createTask(payload) {
       body: JSON.stringify({
         title,
         notes: payload.notes.trim(),
-        due_date: payload.due_date || null,
-        priority: payload.priority || "medium",
-        category: payload.category.trim(),
+        due_date: payload.due_date || nl.due_date || null,
+        priority: nl.priority || payload.priority || "medium",
+        recurrence: payload.recurrence || nl.recurrence || "",
+        category: payload.category.trim() || nl.category,
+        labels: combinedLabels,
+        subtasks: payload.subtasks || [],
       }),
     });
     state.tasks = data.tasks;
@@ -622,7 +959,10 @@ async function saveEdit(index, payload) {
         notes: payload.notes.trim(),
         due_date: payload.due_date || null,
         priority: payload.priority || "medium",
+        recurrence: payload.recurrence || "",
         category: payload.category.trim(),
+        labels: payload.labels || [],
+        subtasks: payload.subtasks || [],
       }),
     });
     state.tasks = data.tasks;
@@ -634,11 +974,45 @@ async function saveEdit(index, payload) {
 }
 
 async function deleteTask(index) {
+  const snapshot = state.tasks[index];
   try {
     showError("");
     const data = await apiRequest(`/api/tasks/${index}`, { method: "DELETE" });
     state.tasks = data.tasks;
     if (state.editingIndex === index) state.editingIndex = null;
+    render();
+    if (snapshot) {
+      showUndoToast(`Deleted "${snapshot.title}"`, snapshot, index);
+    }
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function undoDelete() {
+  if (!state.lastDeleted) return;
+  const { task, index } = state.lastDeleted;
+  hideToast();
+  try {
+    const data = await apiRequest("/api/tasks/restore", {
+      method: "POST",
+      body: JSON.stringify({ task, index }),
+    });
+    state.tasks = data.tasks;
+    render();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function reorderTasks(fromIndex, toIndex) {
+  try {
+    showError("");
+    const data = await apiRequest("/api/tasks/reorder", {
+      method: "POST",
+      body: JSON.stringify({ from_index: fromIndex, to_index: toIndex }),
+    });
+    state.tasks = data.tasks;
     render();
   } catch (err) {
     showError(err.message);
@@ -657,7 +1031,84 @@ async function clearCompleted() {
   }
 }
 
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportJson() {
+  downloadFile("taskit-backup.json", JSON.stringify(state.tasks, null, 2), "application/json");
+}
+
+function exportCsv() {
+  const escapeCsv = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+  const header = ["title", "completed", "priority", "due_date", "recurrence", "category", "labels", "notes"].join(",");
+  const rows = state.tasks.map((t) =>
+    [
+      escapeCsv(t.title),
+      t.completed ? "true" : "false",
+      escapeCsv(t.priority),
+      escapeCsv(t.due_date || ""),
+      escapeCsv(t.recurrence || ""),
+      escapeCsv(t.category || ""),
+      escapeCsv((t.labels || []).join("; ")),
+      escapeCsv(t.notes || ""),
+    ].join(",")
+  );
+  downloadFile("taskit-tasks.csv", [header, ...rows].join("\n"), "text/csv;charset=utf-8");
+}
+
+function exportMarkdown() {
+  const lines = ["# Taskit Export", ""];
+  for (const t of state.tasks) {
+    const check = t.completed ? "x" : " ";
+    const meta = [
+      t.priority ? `P:${t.priority}` : "",
+      t.due_date ? `Due:${t.due_date}` : "",
+      t.recurrence ? `Repeat:${t.recurrence}` : "",
+      t.category ? `#${t.category}` : "",
+      ...(t.labels || []).map((l) => `@${l}`),
+    ].filter(Boolean).join(" · ");
+    lines.push(`- [${check}] **${t.title}**${meta ? ` _(${meta})_` : ""}`);
+    if (t.notes) lines.push(`  - ${t.notes}`);
+    for (const s of t.subtasks || []) {
+      lines.push(`  - [${s.completed ? "x" : " "}] ${s.title}`);
+    }
+  }
+  downloadFile("taskit-tasks.md", lines.join("\n"), "text/markdown;charset=utf-8");
+}
+
+async function importJsonFile(file) {
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const list = Array.isArray(parsed) ? parsed : parsed.tasks;
+    if (!Array.isArray(list)) {
+      showError("Invalid backup file: expected a JSON array of tasks.");
+      return;
+    }
+    const data = await apiRequest("/api/tasks/import", {
+      method: "POST",
+      body: JSON.stringify({ tasks: list, mode: "merge" }),
+    });
+    state.tasks = data.tasks;
+    render();
+  } catch (err) {
+    showError(`Import failed: ${err.message}`);
+  }
+}
+
 // Event Listeners
+themeToggleBtn.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme");
+  applyTheme(current === "dark" ? "light" : "dark");
+});
+
 document.querySelectorAll(".nav-list .nav-item[data-view]").forEach((btn) => {
   btn.addEventListener("click", () => setView(btn.dataset.view));
 });
@@ -676,6 +1127,20 @@ clearCompletedBtn.addEventListener("click", clearCompleted);
 inlineAddTrigger.addEventListener("click", openInlineComposer);
 inlineCancelBtn.addEventListener("click", closeInlineComposer);
 
+inlineSubtaskAddBtn.addEventListener("click", () => {
+  const val = inlineSubtaskInput.value.trim();
+  if (!val) return;
+  state.inlineSubtasks.push({ title: val, completed: false });
+  inlineSubtaskInput.value = "";
+  renderComposerSubtasks(inlineSubtaskList, state.inlineSubtasks);
+});
+inlineSubtaskInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    inlineSubtaskAddBtn.click();
+  }
+});
+
 inlineComposer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const ok = await createTask({
@@ -683,7 +1148,10 @@ inlineComposer.addEventListener("submit", async (event) => {
     notes: inlineNotes.value,
     due_date: inlineDue.value,
     priority: inlinePriority.value,
+    recurrence: inlineRecurrence.value,
     category: inlineCategory.value,
+    labels: inlineLabels.value,
+    subtasks: state.inlineSubtasks,
   });
   if (ok) closeInlineComposer();
 });
@@ -698,6 +1166,20 @@ quickModal.addEventListener("click", (event) => {
   if (event.target === quickModal) closeQuickModal();
 });
 
+modalSubtaskAddBtn.addEventListener("click", () => {
+  const val = modalSubtaskInput.value.trim();
+  if (!val) return;
+  state.modalSubtasks.push({ title: val, completed: false });
+  modalSubtaskInput.value = "";
+  renderComposerSubtasks(modalSubtaskList, state.modalSubtasks);
+});
+modalSubtaskInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    modalSubtaskAddBtn.click();
+  }
+});
+
 modalComposer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const ok = await createTask({
@@ -705,9 +1187,24 @@ modalComposer.addEventListener("submit", async (event) => {
     notes: modalNotes.value,
     due_date: modalDue.value,
     priority: modalPriority.value,
+    recurrence: modalRecurrence.value,
     category: modalCategory.value,
+    labels: modalLabels.value,
+    subtasks: state.modalSubtasks,
   });
   if (ok) closeQuickModal();
+});
+
+toastUndoBtn.addEventListener("click", undoDelete);
+toastCloseBtn.addEventListener("click", hideToast);
+
+exportJsonBtn.addEventListener("click", exportJson);
+exportCsvBtn.addEventListener("click", exportCsv);
+exportMdBtn.addEventListener("click", exportMarkdown);
+importJsonInput.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  if (file) importJsonFile(file);
+  e.target.value = "";
 });
 
 document.addEventListener("keydown", (event) => {
@@ -726,4 +1223,5 @@ sidebarOpenBtn.addEventListener("click", openMobileSidebar);
 sidebarCloseBtn.addEventListener("click", closeMobileSidebar);
 sidebarBackdrop.addEventListener("click", closeMobileSidebar);
 
+initTheme();
 loadTasks();

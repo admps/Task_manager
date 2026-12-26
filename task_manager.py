@@ -1,9 +1,11 @@
-from datetime import date
+from calendar import monthrange
+from datetime import date, timedelta
 import json
 from pathlib import Path
 
 FILE_PATH = Path(__file__).with_name("tasks.json")
 VALID_PRIORITIES = ("low", "medium", "high")
+VALID_RECURRENCES = ("", "daily", "weekly", "monthly")
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -48,6 +50,55 @@ def normalize_subtasks(value):
     return normalized
 
 
+def normalize_recurrence(value):
+    if value is None:
+        return ""
+    normalized = str(value).strip().lower()
+    if normalized not in VALID_RECURRENCES:
+        raise ValueError("Recurrence must be empty, 'daily', 'weekly', or 'monthly'.")
+    return normalized
+
+
+def normalize_labels(value):
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw_items = value.split(",")
+    elif isinstance(value, list):
+        raw_items = value
+    else:
+        raise ValueError("Labels must be a list or comma-separated string.")
+
+    seen = set()
+    labels = []
+    for item in raw_items:
+        label = str(item).strip().lstrip("@").strip()
+        if not label:
+            continue
+        key = label.lower()
+        if key not in seen:
+            seen.add(key)
+            labels.append(label)
+    return labels
+
+
+def next_due_date(due_date_str, recurrence):
+    if not recurrence:
+        return due_date_str
+    base = date.fromisoformat(due_date_str) if due_date_str else date.today()
+    if recurrence == "daily":
+        return (base + timedelta(days=1)).isoformat()
+    if recurrence == "weekly":
+        return (base + timedelta(days=7)).isoformat()
+    if recurrence == "monthly":
+        month = base.month + 1
+        year = base.year + (month - 1) // 12
+        month = (month - 1) % 12 + 1
+        day = min(base.day, monthrange(year, month)[1])
+        return date(year, month, day).isoformat()
+    return due_date_str
+
+
 def normalize_task(raw):
     if not isinstance(raw, dict):
         return None
@@ -66,6 +117,14 @@ def normalize_task(raw):
         subtasks = normalize_subtasks(raw.get("subtasks"))
     except ValueError:
         subtasks = []
+    try:
+        recurrence = normalize_recurrence(raw.get("recurrence"))
+    except ValueError:
+        recurrence = ""
+    try:
+        labels = normalize_labels(raw.get("labels"))
+    except ValueError:
+        labels = []
 
     return {
         "title": title,
@@ -75,6 +134,8 @@ def normalize_task(raw):
         "category": str(raw.get("category") or "").strip(),
         "notes": str(raw.get("notes") or "").strip(),
         "subtasks": subtasks,
+        "recurrence": recurrence,
+        "labels": labels,
     }
 
 
