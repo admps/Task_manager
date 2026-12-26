@@ -128,10 +128,14 @@
           <span>Backup &amp; Export</span>
         </div>
         <div class="export-actions">
-          <button id="export-json-btn" class="btn-mini" type="button">JSON</button>
-          <button id="export-csv-btn" class="btn-mini" type="button">CSV</button>
-          <button id="export-md-btn" class="btn-mini" type="button">Markdown</button>
-          <label class="btn-mini import-label" for="import-json-input">Import</label>
+          <label class="sr-only" for="backup-export-select">Backup and export action</label>
+          <select id="backup-export-select" class="backup-export-select">
+            <option value="" selected disabled>Choose an action...</option>
+            <option value="json">Export JSON backup</option>
+            <option value="csv">Export CSV</option>
+            <option value="markdown">Export Markdown</option>
+            <option value="import">Import JSON backup</option>
+          </select>
           <input id="import-json-input" type="file" accept=".json,application/json" hidden />
         </div>
       </div>

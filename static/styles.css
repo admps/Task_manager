@@ -291,10 +291,24 @@ body {
 }
 
 .export-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   padding: 2px 8px 4px;
+}
+
+.backup-export-select {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  background: var(--card-bg);
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.backup-export-select:hover {
+  color: var(--text);
+  background: var(--sidebar-hover);
 }
 
 .btn-mini {
@@ -311,11 +325,6 @@ body {
 .btn-mini:hover {
   color: var(--text);
   background: var(--sidebar-hover);
-}
-
-.import-label {
-  display: inline-flex;
-  align-items: center;
 }
 
 /* Main Canvas */

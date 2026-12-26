@@ -31,9 +31,7 @@ const labelsSection = document.getElementById("labels-section");
 const labelsList = document.getElementById("labels-list");
 const projectSuggestions = document.getElementById("project-suggestions");
 
-const exportJsonBtn = document.getElementById("export-json-btn");
-const exportCsvBtn = document.getElementById("export-csv-btn");
-const exportMdBtn = document.getElementById("export-md-btn");
+const backupExportSelect = document.getElementById("backup-export-select");
 const importJsonInput = document.getElementById("import-json-input");
 
 const viewTitle = document.getElementById("view-title");
@@ -1198,9 +1196,14 @@ modalComposer.addEventListener("submit", async (event) => {
 toastUndoBtn.addEventListener("click", undoDelete);
 toastCloseBtn.addEventListener("click", hideToast);
 
-exportJsonBtn.addEventListener("click", exportJson);
-exportCsvBtn.addEventListener("click", exportCsv);
-exportMdBtn.addEventListener("click", exportMarkdown);
+backupExportSelect.addEventListener("change", () => {
+  const action = backupExportSelect.value;
+  if (action === "json") exportJson();
+  if (action === "csv") exportCsv();
+  if (action === "markdown") exportMarkdown();
+  if (action === "import") importJsonInput.click();
+  backupExportSelect.value = "";
+});
 importJsonInput.addEventListener("change", (e) => {
   const file = e.target.files?.[0];
   if (file) importJsonFile(file);
